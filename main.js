@@ -1,7 +1,8 @@
     // ==========================================
     // 🔥 MENU DATA (EDIT PRICES HERE 🔥)
     // ==========================================
-    const menuData = [
+    const MENU_STORAGE_KEY = 'rihla_custom_menu_v1';
+    const defaultMenuData = [
       { tab: "Kebab & Grills", subCategories: [
         { name: "Mutton", items: [{ name: "Mutton Gola Kebab", price: "---" }, { name: "Mutton Boti Kebab", price: "---" }, { name: "Lamb Chop", price: "---" }]},
         { name: "Beef", items: [{ name: "Beef Afghani Tikka", price: "---" }, { name: "Rihla Beef Sheekh Kebab", price: "---" }, { name: "Beef Shish Kabab", price: "---" }, { name: "Beef Adina Kaba", price: "---" }, { name: "Beef Bihari Kebab", price: "---" }, { name: "Beef Khiri Kebab", price: "---" }]},
@@ -60,17 +61,56 @@
       ]}
     ];
 
+    function cloneMenuData(data) {
+      return JSON.parse(JSON.stringify(data));
+    }
+
+    function loadActiveMenuData() {
+      try {
+        const raw = localStorage.getItem(MENU_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        }
+      } catch {
+        // Fall back to defaultMenuData if storage is unavailable or corrupted
+      }
+      return cloneMenuData(defaultMenuData);
+    }
+
+    let menuData = loadActiveMenuData();
+
+    window.RihlaMenu = {
+      getDefault: () => cloneMenuData(defaultMenuData),
+      get: () => menuData,
+      save: nextMenu => {
+        menuData = cloneMenuData(nextMenu);
+        localStorage.setItem(MENU_STORAGE_KEY, JSON.stringify(menuData));
+        return menuData;
+      },
+      reset: () => {
+        localStorage.removeItem(MENU_STORAGE_KEY);
+        menuData = cloneMenuData(defaultMenuData);
+        return menuData;
+      }
+    };
+
     // ==========================================
     // MENU RENDERING
     // ==========================================
+    const escHtml = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     let activeTab = "All";
     const menuSectionId = tabName => `menu-section-${tabName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
     function renderTabs() {
       const c = document.getElementById('menuTabs');
-      let h = `<button class="menu-tab flex-shrink-0 whitespace-nowrap active px-4 py-2 rounded-full text-xs uppercase tracking-wider font-medium" data-menu-tab="All" aria-controls="menuContent" aria-pressed="true" onclick="navigateToMenuSection('All')">All</button>`;
-      menuData.forEach(cat => { h += `<button class="menu-tab flex-shrink-0 whitespace-nowrap px-4 py-2 rounded-full text-xs uppercase tracking-wider font-medium" data-menu-tab="${cat.tab}" aria-controls="${menuSectionId(cat.tab)}" aria-pressed="false" onclick="navigateToMenuSection('${cat.tab}')">${cat.tab}</button>`; });
-      h += `<button class="menu-tab flex-shrink-0 whitespace-nowrap px-4 py-2 rounded-full text-xs uppercase tracking-wider font-medium" data-menu-tab="Chef" aria-controls="menu-section-chef" aria-pressed="false" onclick="navigateToMenuSection('Chef')">Meet Our Chef</button>`;
+      let h = `<button class="menu-tab flex-shrink-0 whitespace-nowrap active px-4 py-2 rounded-full text-xs uppercase tracking-wider font-medium" data-menu-tab="All" aria-controls="menuContent" aria-pressed="true">All</button>`;
+      menuData.forEach(cat => { h += `<button class="menu-tab flex-shrink-0 whitespace-nowrap px-4 py-2 rounded-full text-xs uppercase tracking-wider font-medium" data-menu-tab="${escHtml(cat.tab)}" aria-controls="${menuSectionId(cat.tab)}" aria-pressed="false">${escHtml(cat.tab)}</button>`; });
+      h += `<button class="menu-tab flex-shrink-0 whitespace-nowrap px-4 py-2 rounded-full text-xs uppercase tracking-wider font-medium" data-menu-tab="Chef" aria-controls="menu-section-chef" aria-pressed="false">Meet Our Chef</button>`;
       c.innerHTML = h;
+      c.addEventListener('click', event => {
+        const btn = event.target.closest('.menu-tab');
+        if(btn && btn.dataset.menuTab) navigateToMenuSection(btn.dataset.menuTab);
+      });
       c.addEventListener('wheel', event => {
         if(Math.abs(event.deltaY) > Math.abs(event.deltaX) && c.scrollWidth > c.clientWidth) {
           c.scrollLeft += event.deltaY;
@@ -87,7 +127,7 @@
     }
     function centerMenuTab(tabName, behavior = 'smooth') {
       const container = document.getElementById('menuTabs');
-      const tab = container?.querySelector(`[data-menu-tab="${tabName}"]`);
+      const tab = container ? Array.from(container.querySelectorAll('.menu-tab')).find(el => el.dataset.menuTab === tabName) : null;
       if(!container||!tab)return;
       const firstTab = container.firstElementChild;
       const lastTab = container.lastElementChild;
@@ -113,19 +153,19 @@
       const c = document.getElementById('menuContent');
       let h = '';
       menuData.forEach((cat, ci) => {
-        h += `<section id="${menuSectionId(cat.tab)}" data-menu-section="${cat.tab}" class="menu-category ${ci>0?'pt-10 border-t border-white/5':''}" aria-labelledby="${menuSectionId(cat.tab)}-heading">`;
-        h += `<h2 id="${menuSectionId(cat.tab)}-heading" class="font-display text-xl md:text-2xl font-semibold text-gold-400 mb-6">${cat.tab}</h2>`;
+        h += `<section id="${menuSectionId(cat.tab)}" data-menu-section="${escHtml(cat.tab)}" class="menu-category ${ci>0?'pt-10 border-t border-white/5':''}" aria-labelledby="${menuSectionId(cat.tab)}-heading">`;
+        h += `<h2 id="${menuSectionId(cat.tab)}-heading" class="font-display text-xl md:text-2xl font-semibold text-gold-400 mb-6">${escHtml(cat.tab)}</h2>`;
         cat.subCategories.forEach(sub => {
           h += `<div class="mb-8 last:mb-0">`;
-          if(cat.subCategories.length>1||sub.name!==cat.tab) h += `<h4 class="text-xs uppercase tracking-[0.2em] text-neutral-600 font-medium mb-4 pb-2 border-b border-white/5">${sub.name}</h4>`;
+          if(cat.subCategories.length>1||sub.name!==cat.tab) h += `<h4 class="text-xs uppercase tracking-[0.2em] text-neutral-600 font-medium mb-4 pb-2 border-b border-white/5">${escHtml(sub.name)}</h4>`;
           h += `<div class="space-y-0">`;
           sub.items.forEach((item, ii) => {
             const isLast = ii===sub.items.length-1;
-            const pd = item.prices ? `৳ ${item.prices.join(" / ")}` : (item.price==="MRP"?"MRP":`৳ ${item.price}`);
-            const sl = item.priceLabel ? `<span class="block text-[10px] text-neutral-600 tracking-wider uppercase">${item.priceLabel}</span>` : '';
-            const dh = item.desc ? `<div class="expand-content text-neutral-500 text-xs leading-relaxed mt-2 pl-1">${item.desc}</div>` : '';
+            const pd = item.prices ? `৳ ${item.prices.map(escHtml).join(" / ")}` : (item.price==="MRP"?"MRP":`৳ ${escHtml(item.price)}`);
+            const sl = item.priceLabel ? `<span class="block text-[10px] text-neutral-600 tracking-wider uppercase">${escHtml(item.priceLabel)}</span>` : '';
+            const dh = item.desc ? `<div class="expand-content text-neutral-500 text-xs leading-relaxed mt-2 pl-1">${escHtml(item.desc)}</div>` : '';
             const eb = (sub.isExpandable&&item.desc) ? `<button class="expand-btn text-neutral-600 hover:text-gold-400 transition-colors ml-2" onclick="toggleExpand(this)"><i data-icon="lucide:chevron-down" class="iconify" data-width="14"></i></button>` : '';
-            h += `<div class="menu-item-row flex items-start justify-between py-3 px-2 rounded-lg ${!isLast?'border-b border-white/5':''}"><div class="flex-1 min-w-0"><div class="flex items-center"><span class="text-sm md:text-base font-medium text-white">${item.name}</span>${eb}</div>${dh}</div><div class="text-right ml-4 flex-shrink-0"><span class="text-sm md:text-base font-medium text-gold-400 whitespace-nowrap">${pd}</span>${sl}</div></div>`;
+            h += `<div class="menu-item-row flex items-start justify-between py-3 px-2 rounded-lg ${!isLast?'border-b border-white/5':''}"><div class="flex-1 min-w-0"><div class="flex items-center"><span class="text-sm md:text-base font-medium text-white">${escHtml(item.name)}</span>${eb}</div>${dh}</div><div class="text-right ml-4 flex-shrink-0"><span class="text-sm md:text-base font-medium text-gold-400 whitespace-nowrap">${pd}</span>${sl}</div></div>`;
           });
           h += `</div></div>`;
         });
@@ -177,7 +217,7 @@
     }
 
     // ==========================================
-    // NAV, COUNTDOWN, PARTICLES, FORM
+    // NAV, PARTICLES, FORM
     // ==========================================
     const navbar=document.getElementById('navbar');
     if(navbar) window.addEventListener('scroll',()=>{navbar.classList.toggle('nav-scrolled',window.scrollY>50);});
@@ -185,9 +225,6 @@
     let menuOpen=false;
     if(menuBtn&&mobileMenu){menuBtn.addEventListener('click',()=>{menuOpen=!menuOpen;mobileMenu.classList.toggle('open');if(menuOpen){bar1.style.transform='rotate(45deg) translate(4px,4px)';bar2.style.opacity='0';bar3.style.transform='rotate(-45deg) translate(3px,-3px)';bar3.style.width='24px';document.body.style.overflow='hidden';}else{bar1.style.transform='';bar2.style.opacity='1';bar3.style.transform='';bar3.style.width='16px';document.body.style.overflow='';}});
     document.querySelectorAll('.mobile-link').forEach(l=>l.addEventListener('click',()=>{menuOpen=false;mobileMenu.classList.remove('open');bar1.style.transform='';bar2.style.opacity='1';bar3.style.transform='';bar3.style.width='16px';document.body.style.overflow='';}));}
-
-    function updateCountdown(){const t=new Date(2026,11,1);const d=t-new Date();if(d<=0)return;document.getElementById('days').textContent=String(Math.floor(d/(1e3*60*60*24))).padStart(2,'0');document.getElementById('hours').textContent=String(Math.floor((d%(1e3*60*60*24))/(1e3*60*60))).padStart(2,'0');document.getElementById('minutes').textContent=String(Math.floor((d%(1e3*60*60))/(1e3*60))).padStart(2,'0');document.getElementById('seconds').textContent=String(Math.floor((d%(1e3*60))/1e3)).padStart(2,'0');}
-    if(document.getElementById('days')){updateCountdown();setInterval(updateCountdown,1000);}
 
     const ro=new IntersectionObserver(e=>{e.forEach(en=>{if(en.isIntersecting)en.target.classList.add('active');});},{threshold:0.1,rootMargin:'0px 0px -40px 0px'});
     document.querySelectorAll('.reveal').forEach(el=>ro.observe(el));

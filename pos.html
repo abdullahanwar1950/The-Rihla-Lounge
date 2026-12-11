@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POS &amp; Inventory | The Rihla Lounge</title>
+  <link rel="icon" type="image/png" href="https://i.ibb.co/4nXE5pjM/Rihla-Logo-no-BG.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:wght@300;400;500;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            gold: { 50: '#FDF8E8', 100: '#F9EDC4', 200: '#F0D98A', 300: '#E8C547', 400: '#D4AF37', 500: '#C8A951', 600: '#B8942E', 700: '#96751F', 800: '#6B5416', 900: '#3D300D' },
+            dark: { 50: '#2A2A2A', 100: '#1F1F1F', 200: '#1A1A1A', 300: '#151515', 400: '#111111', 500: '#0D0D0D', 600: '#0A0A0A', 700: '#070707', 800: '#050505', 900: '#030303' }
+          },
+          fontFamily: { display: ['Playfair Display', 'serif'], body: ['DM Sans', 'sans-serif'], arabic: ['Amiri', 'serif'] }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    @media print {
+      body * { visibility: hidden !important; }
+      #receiptModal, #receiptModal * { visibility: visible !important; }
+      #receiptModal { position: static !important; background: #fff !important; padding: 0 !important; }
+      #receiptPrintArea { background: #fff !important; color: #000 !important; border: none !important; box-shadow: none !important; max-width: 320px !important; margin: 0 auto !important; }
+      #receiptPrintArea * { color: #000 !important; border-color: #ddd !important; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#080808] text-gray-100">
+
+  <!-- LOGIN GATE -->
+  <main id="posLoginScreen" class="min-h-screen flex items-center justify-center px-4 py-12 arabian-pattern relative overflow-hidden">
+    <div class="hero-glow absolute inset-0 pointer-events-none"></div>
+    <div class="relative z-10 w-full max-w-md rounded-2xl border border-gold-500/20 bg-dark-400/90 backdrop-blur-xl p-8 shadow-2xl">
+      <div class="text-center mb-8">
+        <div class="w-14 h-14 mx-auto rounded-full border border-gold-500/50 flex items-center justify-center mb-4 bg-gold-500/5">
+          <span class="font-arabic text-gold-400 text-2xl leading-none">رحلة</span>
+        </div>
+        <span class="text-[11px] uppercase tracking-[0.25em] text-gold-400/80 font-medium">Staff Access</span>
+        <h1 class="font-display text-3xl font-semibold mt-1 text-white">POS &amp; <span class="gold-shimmer">Inventory</span></h1>
+        <p class="text-xs text-neutral-500 mt-2">Enter your Staff ID and Password to continue.</p>
+      </div>
+
+      <form id="posLoginForm" class="space-y-4">
+        <div>
+          <label for="loginStaffId" class="block text-xs uppercase tracking-widest text-neutral-500 mb-2">Staff ID</label>
+          <input id="loginStaffId" type="text" required autocomplete="username" placeholder="Enter Staff ID" class="w-full px-4 py-3 rounded-xl text-sm placeholder-neutral-700">
+        </div>
+        <div>
+          <label for="loginPassword" class="block text-xs uppercase tracking-widest text-neutral-500 mb-2">Password</label>
+          <div class="relative">
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Enter Password" class="w-full px-4 py-3 pr-11 rounded-xl text-sm placeholder-neutral-700">
+            <button type="button" id="toggleLoginPass" class="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-gold-400 transition-colors" aria-label="Show password">
+              <span class="iconify" data-icon="lucide:eye" data-width="17"></span>
+            </button>
+          </div>
+        </div>
+
+        <p id="loginError" class="hidden text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2"></p>
+
+        <button type="submit" class="btn-gold w-full py-3.5 rounded-xl text-sm tracking-wide flex items-center justify-center gap-2 mt-2">
+          <span class="iconify" data-icon="lucide:unlock" data-width="16"></span>
+          Enter Portal
+        </button>
+      </form>
+
+      <div class="mt-6 pt-5 border-t border-white/5 flex items-center justify-between text-xs text-neutral-500">
+        <a href="index.html" class="hover:text-gold-400 transition-colors inline-flex items-center gap-1.5">
+          <span class="iconify" data-icon="lucide:arrow-left" data-width="14"></span>
+          Back to Website
+        </a>
+        <span class="text-[11px] text-neutral-600">Local Browser Portal</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- AUTHENTICATED POS & INVENTORY WORKSPACE -->
+  <div id="posApp" class="hidden min-h-screen flex flex-col">
+    <!-- TOP BAR -->
+    <header class="sticky top-0 z-40 bg-dark-500/95 backdrop-blur-xl border-b border-gold-500/15">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <a href="index.html" class="flex items-center group" title="Back to Website">
+            <div class="w-9 h-9 rounded-full border border-gold-500/50 flex items-center justify-center group-hover:border-gold-400 transition-colors">
+              <span class="font-arabic text-gold-400 text-base leading-none">رحلة</span>
+            </div>
+            <div class="ml-2.5">
+              <span class="font-display text-base font-semibold text-white">The Rihla</span>
+              <span class="block text-[9px] uppercase tracking-[0.2em] text-gold-500/70 -mt-0.5">POS &amp; Inventory</span>
+            </div>
+          </a>
+        </div>
+
+        <!-- PORTAL TABS -->
+        <nav class="flex items-center gap-1.5 overflow-x-auto py-1" aria-label="Portal sections">
+          <button type="button" class="pos-nav-tab active px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-gold-500/40 bg-gold-500/15 text-gold-400" data-tab="pos">
+            <span class="iconify" data-icon="lucide:shopping-bag" data-width="14"></span> POS
+          </button>
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="daily">
+            <span class="iconify" data-icon="lucide:bar-chart-3" data-width="14"></span> Daily Report
+          </button>
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="inventory" data-admin-only="true">
+            <span class="iconify" data-icon="lucide:boxes" data-width="14"></span> Inventory
+            <span id="lowStockBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 font-semibold">0</span>
+          </button>
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="orders" data-admin-only="true">
+            <span class="iconify" data-icon="lucide:receipt" data-width="14"></span> Orders
+          </button>
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="menu" data-admin-only="true">
+            <span class="iconify" data-icon="lucide:utensils" data-width="14"></span> Menu
+          </button>
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="settings" data-admin-only="true">
+            <span class="iconify" data-icon="lucide:settings" data-width="14"></span> Settings
+          </button>
+        </nav>
+
+        <div class="flex items-center gap-2">
+          <span id="activeStaffBadge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/10 text-xs text-neutral-400">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span id="activeStaffName">admin</span>
+          </span>
+          <a href="index.html" class="px-3 py-1.5 rounded-full border border-white/10 text-xs text-neutral-400 hover:text-gold-400 transition-colors">Site</a>
+          <button type="button" id="logoutBtn" class="px-3 py-1.5 rounded-full border border-red-500/25 bg-red-500/10 text-xs text-red-300 hover:bg-red-500/20 transition-colors inline-flex items-center gap-1.5">
+            <span class="iconify" data-icon="lucide:lock" data-width="12"></span> Lock
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+      <!-- TAB 1: POS -->
+      <section id="tab-pos" class="pos-tab-panel grid lg:grid-cols-12 gap-6">
+        <!-- Menu Picker -->
+        <div class="lg:col-span-7 xl:col-span-8 space-y-4">
+          <div class="flex flex-col sm:flex-row gap-3">
+            <div class="relative flex-1">
+              <span class="iconify text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" data-icon="lucide:search" data-width="16"></span>
+              <input id="posSearch" type="search" placeholder="Search dishes (e.g. Kabuli, Mandi, Burger, Tea)..." class="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm">
+            </div>
+            <button type="button" id="openCustomItemBtn" class="btn-outline-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider font-medium whitespace-nowrap inline-flex items-center justify-center gap-1.5">
+              <span class="iconify" data-icon="lucide:plus" data-width="14"></span> Custom Item
+            </button>
+          </div>
+
+          <div id="posCategoryTabs" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
+
+          <div id="posMenuGrid" class="grid sm:grid-cols-2 gap-3 max-h-[65vh] overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Current Order Ticket -->
+        <aside class="lg:col-span-5 xl:col-span-4 rounded-2xl border border-gold-500/20 bg-dark-400/80 p-5 flex flex-col h-fit lg:sticky lg:top-24">
+          <div class="flex items-center justify-between pb-3 border-b border-white/10">
+            <div>
+              <h2 class="font-display text-xl font-semibold text-white">Current Order</h2>
+              <p class="text-[11px] text-neutral-500">Tap dishes to add to ticket</p>
+            </div>
+            <button type="button" id="clearCartBtn" class="text-xs text-neutral-500 hover:text-red-400 transition-colors">Clear</button>
+          </div>
+
+          <!-- Order Type & Table -->
+          <div class="grid grid-cols-3 gap-1.5 my-3 p-1 rounded-xl bg-dark-600/70 border border-white/5">
+            <button type="button" class="order-type-btn active py-1.5 rounded-lg text-xs font-medium bg-gold-500/20 text-gold-400" data-type="Dine-In">Dine-In</button>
+            <button type="button" class="order-type-btn py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white" data-type="Takeaway">Takeaway</button>
+            <button type="button" class="order-type-btn py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white" data-type="Delivery">Delivery</button>
+          </div>
+          <div class="space-y-2 mb-3">
+            <div class="flex gap-2">
+              <input id="orderTableRef" type="text" placeholder="Table # (e.g. Table 4)" class="flex-1 min-w-0 px-3.5 py-2 rounded-xl text-xs">
+              <div class="w-24 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-dark-600/60 border border-white/10" title="Number of customers / guests">
+                <span class="iconify text-neutral-500 flex-shrink-0" data-icon="lucide:users" data-width="13"></span>
+                <input id="orderGuests" type="number" min="1" value="1" aria-label="Number of customers" class="w-full bg-transparent border-0 p-0 text-xs text-white text-right focus:outline-none">
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="orderCustomerName" type="text" placeholder="Customer Name" aria-label="Customer Name" class="w-full px-3 py-2 rounded-xl text-xs">
+              <input id="orderCustomerPhone" type="tel" placeholder="Mobile Number" aria-label="Customer Mobile Number" class="w-full px-3 py-2 rounded-xl text-xs">
+            </div>
+            <input id="orderMembershipNo" type="text" placeholder="Membership Number (Optional)" aria-label="Membership Number (Optional)" class="w-full px-3 py-2 rounded-xl text-xs">
+          </div>
+
+          <!-- Cart Items -->
+          <div id="posCartItems" class="space-y-2 max-h-64 overflow-y-auto pr-1 min-h-[120px]"></div>
+
+          <!-- Totals & Payment -->
+          <div class="mt-4 pt-3 border-t border-white/10 space-y-2.5 text-xs">
+            <div class="flex items-center justify-between text-neutral-400">
+              <span>Subtotal</span>
+              <span id="cartSubtotal" class="text-white font-medium">৳ 0</span>
+            </div>
+            <div class="flex items-center justify-between text-neutral-400 gap-2">
+              <label for="cartDiscountPct">Discount (%)</label>
+              <input id="cartDiscountPct" type="number" min="0" max="100" value="0" class="w-20 px-2.5 py-1 rounded-lg text-right text-xs">
+            </div>
+            <div id="cartTaxRow" class="hidden flex items-center justify-between text-neutral-400">
+              <span id="cartTaxLabel">VAT / Service</span>
+              <span id="cartTaxAmount">৳ 0</span>
+            </div>
+            <div class="flex items-center justify-between text-base font-semibold pt-2 border-t border-white/10">
+              <span class="text-white">Total</span>
+              <span id="cartTotal" class="text-gold-400 font-display text-xl">৳ 0</span>
+            </div>
+
+            <div class="pt-1">
+              <span class="block text-[10px] uppercase tracking-widest text-neutral-500 mb-1.5">Payment Method</span>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button type="button" class="pay-method-btn active py-2 rounded-lg border border-gold-500/40 bg-gold-500/15 text-gold-400 text-xs font-medium" data-method="Cash">Cash</button>
+                <button type="button" class="pay-method-btn py-2 rounded-lg border border-white/10 text-neutral-400 text-xs font-medium hover:text-white" data-method="Card">Card</button>
+                <button type="button" class="pay-method-btn py-2 rounded-lg border border-white/10 text-neutral-400 text-xs font-medium hover:text-white" data-method="bKash / Nagad">bKash/Nagad</button>
+              </div>
+            </div>
+
+            <button type="button" id="completeOrderBtn" class="btn-gold w-full py-3 rounded-xl text-sm tracking-wide flex items-center justify-center gap-2 mt-2">
+              <span class="iconify" data-icon="lucide:check-circle" data-width="16"></span>
+              Complete &amp; Receipt
+            </button>
+          </div>
+        </aside>
+      </section>
+
+      <!-- TAB 1B: DAILY SALES REPORT (SALESPERSON & ADMIN) -->
+      <section id="tab-daily" class="pos-tab-panel hidden space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-display text-2xl font-semibold text-white">Daily Sales Report</h2>
+            <p id="dailyReportSubtitle" class="text-xs text-neutral-500 mt-0.5">Today's summary</p>
+          </div>
+          <button type="button" id="dailyExportExcelBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
+            <span class="iconify" data-icon="lucide:file-spreadsheet" data-width="14"></span> Download Daily Excel (.xlsx)
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="rounded-2xl border border-gold-500/20 bg-gold-500/5 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-gold-400/80">Total Sales Today</span>
+            <p id="dailyStatSales" class="font-display text-2xl font-semibold text-gold-400 mt-1">৳ 0</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">Number of Customers</span>
+            <p id="dailyStatCustomers" class="font-display text-2xl font-semibold text-white mt-1">0</p>
+            <p id="dailyStatOrdersSub" class="text-[11px] text-neutral-500 mt-0.5">0 orders</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">Avg. Per Order</span>
+            <p id="dailyStatAvg" class="font-display text-2xl font-semibold text-white mt-1">৳ 0</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">By Payment</span>
+            <div id="dailyStatPayments" class="text-xs text-neutral-300 mt-1.5 space-y-0.5"></div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+          <div class="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-display text-base font-semibold text-white">Today's Completed Sales</h3>
+            <span id="dailyDateLabel" class="text-xs text-neutral-500"></span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                <tr>
+                  <th class="py-3 px-4">Order #</th>
+                  <th class="py-3 px-4">Time</th>
+                  <th class="py-3 px-4">Customer</th>
+                  <th class="py-3 px-4">Type / Table</th>
+                  <th class="py-3 px-4">Guests</th>
+                  <th class="py-3 px-4">Items</th>
+                  <th class="py-3 px-4">Payment</th>
+                  <th class="py-3 px-4">Total</th>
+                  <th class="py-3 px-4 text-right">Receipt</th>
+                </tr>
+              </thead>
+              <tbody id="dailyTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: INVENTORY -->
+      <section id="tab-inventory" class="pos-tab-panel hidden space-y-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">Total Stock Items</span>
+            <p id="invStatTotal" class="font-display text-2xl font-semibold text-white mt-1">0</p>
+          </div>
+          <div class="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-amber-300/80">Low Stock Alerts</span>
+            <p id="invStatLow" class="font-display text-2xl font-semibold text-amber-300 mt-1">0</p>
+          </div>
+          <div class="rounded-2xl border border-red-500/20 bg-red-500/5 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-red-300/80">Out of Stock</span>
+            <p id="invStatOut" class="font-display text-2xl font-semibold text-red-300 mt-1">0</p>
+          </div>
+          <div class="rounded-2xl border border-gold-500/20 bg-gold-500/5 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-gold-400/80">Est. Stock Value</span>
+            <p id="invStatValue" class="font-display text-2xl font-semibold text-gold-400 mt-1">৳ 0</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 flex-1">
+            <div class="relative flex-1 min-w-[200px] max-w-sm">
+              <span class="iconify text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" data-icon="lucide:search" data-width="16"></span>
+              <input id="invSearch" type="search" placeholder="Search inventory..." class="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm">
+            </div>
+            <select id="invCategoryFilter" class="px-3.5 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+              <option value="All" class="bg-dark-400">All Categories</option>
+              <option value="Meat & Poultry" class="bg-dark-400">Meat &amp; Poultry</option>
+              <option value="Seafood" class="bg-dark-400">Seafood</option>
+              <option value="Rice & Dry Goods" class="bg-dark-400">Rice &amp; Dry Goods</option>
+              <option value="Produce & Spices" class="bg-dark-400">Produce &amp; Spices</option>
+              <option value="Dairy & Beverages" class="bg-dark-400">Dairy &amp; Beverages</option>
+              <option value="Packaging & Supplies" class="bg-dark-400">Packaging &amp; Supplies</option>
+            </select>
+            <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-white/10 bg-dark-400/60 text-xs text-neutral-300 cursor-pointer">
+              <input id="invLowOnly" type="checkbox" class="accent-amber-400"> Low Stock Only
+            </label>
+          </div>
+          <button type="button" id="addInventoryBtn" class="btn-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
+            <span class="iconify" data-icon="lucide:plus" data-width="15"></span> Add Stock Item
+          </button>
+        </div>
+
+        <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                <tr>
+                  <th class="py-3.5 px-4">Item</th>
+                  <th class="py-3.5 px-4">Category</th>
+                  <th class="py-3.5 px-4">Stock Level</th>
+                  <th class="py-3.5 px-4">Min Alert</th>
+                  <th class="py-3.5 px-4">Unit Cost</th>
+                  <th class="py-3.5 px-4">Status</th>
+                  <th class="py-3.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="inventoryTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ORDERS -->
+      <section id="tab-orders" class="pos-tab-panel hidden space-y-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="rounded-2xl border border-gold-500/20 bg-gold-500/5 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-gold-400/80">Today's Sales</span>
+            <p id="ordStatTodaySales" class="font-display text-2xl font-semibold text-gold-400 mt-1">৳ 0</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">Today's Orders</span>
+            <p id="ordStatTodayCount" class="font-display text-2xl font-semibold text-white mt-1">0</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">All-Time Revenue</span>
+            <p id="ordStatTotalSales" class="font-display text-2xl font-semibold text-white mt-1">৳ 0</p>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-neutral-500">Avg. Ticket</span>
+            <p id="ordStatAvg" class="font-display text-2xl font-semibold text-white mt-1">৳ 0</p>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+          <div class="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-display text-lg font-semibold text-white">Order History</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="ordersSearch" type="search" placeholder="Search order #, name, mobile, member..." class="px-3.5 py-2 rounded-xl text-xs w-64">
+              <button type="button" id="ordersExportExcelBtn" class="btn-gold px-4 py-2 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
+                <span class="iconify" data-icon="lucide:file-spreadsheet" data-width="14"></span> Export Excel (.xlsx)
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                <tr>
+                  <th class="py-3 px-4">Order #</th>
+                  <th class="py-3 px-4">Date &amp; Time</th>
+                  <th class="py-3 px-4">Sold By</th>
+                  <th class="py-3 px-4">Customer</th>
+                  <th class="py-3 px-4">Type / Table</th>
+                  <th class="py-3 px-4">Items</th>
+                  <th class="py-3 px-4">Payment</th>
+                  <th class="py-3 px-4">Total</th>
+                  <th class="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ordersTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3B: MENU MANAGER (ADMIN ONLY) -->
+      <section id="tab-menu" class="pos-tab-panel hidden space-y-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-display text-2xl font-semibold text-white">Menu &amp; Pricing Manager</h2>
+            <p class="text-xs text-neutral-500 mt-0.5">Add, edit, or remove menu items and prices. Changes apply immediately to POS &amp; Menu page.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="resetMenuBtn" class="px-4 py-2.5 rounded-xl border border-white/10 text-xs uppercase tracking-wider text-neutral-400 hover:text-red-300 hover:border-red-500/30 transition-colors">
+              Reset Default
+            </button>
+            <button type="button" id="addMenuItemBtn" class="btn-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
+              <span class="iconify" data-icon="lucide:plus" data-width="15"></span> Add Menu Item
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="relative flex-1 min-w-[220px] max-w-sm">
+            <span class="iconify text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" data-icon="lucide:search" data-width="16"></span>
+            <input id="menuMgrSearch" type="search" placeholder="Search menu items..." class="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm">
+          </div>
+          <select id="menuMgrCategoryFilter" class="px-3.5 py-2.5 rounded-xl text-sm [color-scheme:dark]"></select>
+        </div>
+
+        <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                <tr>
+                  <th class="py-3.5 px-4">Item Name</th>
+                  <th class="py-3.5 px-4">Category</th>
+                  <th class="py-3.5 px-4">Subcategory</th>
+                  <th class="py-3.5 px-4">Price (৳)</th>
+                  <th class="py-3.5 px-4">Portion Label</th>
+                  <th class="py-3.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="menuMgrTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS -->
+      <section id="tab-settings" class="pos-tab-panel hidden grid md:grid-cols-2 gap-6">
+        <!-- Left Column: Admin & Salesperson Accounts -->
+        <div class="space-y-6">
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
+            <h2 class="font-display text-xl font-semibold text-white mb-1">Admin ID &amp; Password</h2>
+            <p class="text-xs text-neutral-500 mb-5">Update your Admin login ID and password.</p>
+            <form id="credentialsForm" class="space-y-4">
+              <div>
+                <label for="credCurrentPass" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Current Admin Password</label>
+                <input id="credCurrentPass" type="password" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+              </div>
+              <div>
+                <label for="credNewId" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">New Admin ID</label>
+                <input id="credNewId" type="text" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+              </div>
+              <div>
+                <label for="credNewPass" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">New Admin Password (min 6 chars)</label>
+                <input id="credNewPass" type="password" minlength="6" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+              </div>
+              <button type="submit" class="btn-gold px-6 py-2.5 rounded-xl text-xs uppercase tracking-wider">Update Admin Credentials</button>
+            </form>
+          </div>
+
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
+            <h2 class="font-display text-xl font-semibold text-white mb-1">Salesperson Accounts</h2>
+            <p class="text-xs text-neutral-500 mb-4">Salesperson IDs can only sell from the POS tab (no inventory, order history, or export access).</p>
+            <form id="addSalesForm" class="grid sm:grid-cols-3 gap-2.5 mb-4">
+              <input id="newSalesId" type="text" required placeholder="Sales ID (e.g. cashier1)" class="px-3.5 py-2 rounded-xl text-xs">
+              <input id="newSalesPass" type="password" minlength="4" required placeholder="Password (4+ chars)" class="px-3.5 py-2 rounded-xl text-xs">
+              <button type="submit" class="btn-outline-gold px-4 py-2 rounded-xl text-xs uppercase tracking-wider whitespace-nowrap">Add / Update</button>
+            </form>
+            <div id="salesAccountsList" class="space-y-2"></div>
+          </div>
+        </div>
+
+        <!-- Right Column: Billing & Excel / JSON Export -->
+        <div class="space-y-6">
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
+            <h2 class="font-display text-xl font-semibold text-white mb-1">Billing Settings</h2>
+            <p class="text-xs text-neutral-500 mb-5">Configure VAT and Service Charge applied to POS orders.</p>
+            <form id="billingSettingsForm" class="space-y-4">
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label for="settingVatPct" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">VAT (%)</label>
+                  <input id="settingVatPct" type="number" min="0" max="50" step="0.5" class="w-full px-4 py-2.5 rounded-xl text-sm">
+                </div>
+                <div>
+                  <label for="settingServicePct" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Service Charge (%)</label>
+                  <input id="settingServicePct" type="number" min="0" max="50" step="0.5" class="w-full px-4 py-2.5 rounded-xl text-sm">
+                </div>
+              </div>
+              <button type="submit" class="btn-outline-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider">Save Billing Rates</button>
+            </form>
+          </div>
+
+          <div class="rounded-2xl border border-gold-500/20 bg-dark-400/70 p-6">
+            <h2 class="font-display text-xl font-semibold text-white mb-1">Full Data Export &amp; Backup</h2>
+            <p class="text-xs text-neutral-500 mb-4">Download all orders, item breakdowns, sales-by-staff summary, and inventory as a multi-sheet Excel workbook, or back up as JSON.</p>
+            <div class="flex flex-wrap gap-3">
+              <button type="button" id="settingsExportExcelBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
+                <span class="iconify" data-icon="lucide:file-spreadsheet" data-width="14"></span> Download Excel (.xlsx)
+              </button>
+              <button type="button" id="exportDataBtn" class="btn-outline-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
+                <span class="iconify" data-icon="lucide:download" data-width="14"></span> Export JSON
+              </button>
+              <label class="px-4 py-2.5 rounded-xl border border-white/10 text-xs uppercase tracking-wider text-neutral-300 hover:border-gold-500/40 cursor-pointer inline-flex items-center gap-1.5">
+                <span class="iconify" data-icon="lucide:upload" data-width="14"></span> Import JSON
+                <input id="importDataInput" type="file" accept="application/json" class="hidden">
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT MENU ITEM -->
+  <div id="menuItemModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="menuModalTitle" class="font-display text-xl font-semibold text-white mb-4">Add Menu Item</h3>
+      <form id="menuItemForm" class="space-y-4">
+        <input type="hidden" id="menuEditCatIdx">
+        <input type="hidden" id="menuEditSubIdx">
+        <input type="hidden" id="menuEditItemIdx">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="menuModalCategory" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Category</label>
+            <input id="menuModalCategory" list="menuCatSuggestions" type="text" required placeholder="e.g. Kebab & Grills" class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+            <datalist id="menuCatSuggestions"></datalist>
+          </div>
+          <div>
+            <label for="menuModalSubCategory" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Subcategory</label>
+            <input id="menuModalSubCategory" list="menuSubCatSuggestions" type="text" required placeholder="e.g. Mutton" class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+            <datalist id="menuSubCatSuggestions"></datalist>
+          </div>
+        </div>
+        <div>
+          <label for="menuModalName" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Dish / Item Name</label>
+          <input id="menuModalName" type="text" required placeholder="e.g. Mutton Gola Kebab" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="menuModalPriceInput" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Price / Sizes (৳)</label>
+          <input id="menuModalPriceInput" type="text" required placeholder="e.g. 450  or  1,000 / 2,000 / 3,900  or  MRP" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          <p class="text-[11px] text-neutral-500 mt-1">Single price (450), multi-size separated by / (650 / 850), or MRP.</p>
+        </div>
+        <div>
+          <label for="menuModalPriceLabel" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Portion Label (Optional)</label>
+          <input id="menuModalPriceLabel" type="text" placeholder="e.g. Single / Half / Full  or  Medium / Large" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="menuModalDesc" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Description (Optional)</label>
+          <textarea id="menuModalDesc" rows="2" placeholder="Optional dish details or combo contents..." class="w-full px-4 py-2 rounded-xl text-sm resize-none"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancelMenuItemModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Dish</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CUSTOM ITEM / CUSTOM PRICE -->
+  <div id="customItemModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="customItemTitle" class="font-display text-xl font-semibold text-white mb-4">Add Custom Item</h3>
+      <form id="customItemForm" class="space-y-4">
+        <div>
+          <label for="customItemName" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Item Name</label>
+          <input id="customItemName" type="text" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="customItemPrice" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Price (৳)</label>
+          <input id="customItemPrice" type="number" min="1" step="1" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancelCustomItem" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Add to Order</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT INVENTORY ITEM -->
+  <div id="inventoryModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="inventoryModalTitle" class="font-display text-xl font-semibold text-white mb-4">Add Stock Item</h3>
+      <form id="inventoryForm" class="space-y-4">
+        <input type="hidden" id="invItemId">
+        <div>
+          <label for="invItemName" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Item Name</label>
+          <input id="invItemName" type="text" required placeholder="e.g. Basmati Rice" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="invItemCategory" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Category</label>
+            <select id="invItemCategory" class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+              <option value="Meat & Poultry" class="bg-dark-400">Meat &amp; Poultry</option>
+              <option value="Seafood" class="bg-dark-400">Seafood</option>
+              <option value="Rice & Dry Goods" class="bg-dark-400">Rice &amp; Dry Goods</option>
+              <option value="Produce & Spices" class="bg-dark-400">Produce &amp; Spices</option>
+              <option value="Dairy & Beverages" class="bg-dark-400">Dairy &amp; Beverages</option>
+              <option value="Packaging & Supplies" class="bg-dark-400">Packaging &amp; Supplies</option>
+            </select>
+          </div>
+          <div>
+            <label for="invItemUnit" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Unit</label>
+            <select id="invItemUnit" class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+              <option value="kg" class="bg-dark-400">kg</option>
+              <option value="g" class="bg-dark-400">g</option>
+              <option value="L" class="bg-dark-400">L</option>
+              <option value="ml" class="bg-dark-400">ml</option>
+              <option value="pcs" class="bg-dark-400">pcs</option>
+              <option value="packs" class="bg-dark-400">packs</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="invItemQty" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Quantity</label>
+            <input id="invItemQty" type="number" min="0" step="0.5" required class="w-full px-3 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label for="invItemMin" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Min Alert</label>
+            <input id="invItemMin" type="number" min="0" step="0.5" required class="w-full px-3 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label for="invItemCost" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Cost / Unit (৳)</label>
+            <input id="invItemCost" type="number" min="0" step="1" required class="w-full px-3 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancelInventoryModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RECEIPT -->
+  <div id="receiptModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <div id="receiptPrintArea" class="text-xs space-y-3"></div>
+      <div class="no-print flex justify-end gap-2 mt-5 pt-4 border-t border-white/10">
+        <button type="button" id="closeReceiptModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Close</button>
+        <button type="button" id="printReceiptBtn" class="btn-gold px-5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5">
+          <span class="iconify" data-icon="lucide:printer" data-width="14"></span> Print
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="posToast" class="toast fixed bottom-6 right-6 z-50 rounded-xl px-5 py-3.5 shadow-2xl flex items-center gap-3 max-w-sm">
+    <span class="iconify text-gold-400 flex-shrink-0" data-icon="lucide:check-circle" data-width="18"></span>
+    <p id="posToastMsg" class="text-xs font-medium text-white"></p>
+  </div>
+
+  <script src="main.js"></script>
+  <script src="pos.js"></script>
+</body>
+</html>
