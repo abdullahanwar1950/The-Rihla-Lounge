@@ -5,13 +5,119 @@
     legacyAuth: 'rihla_pos_auth_v1',
     accounts: 'rihla_pos_accounts_v1',
     session: 'rihla_pos_session_v1',
+    menu: 'rihla_admin_menu_v1',
     inventory: 'rihla_pos_inventory_v1',
     orders: 'rihla_pos_orders_v1',
+    audit: 'rihla_pos_audit_v1',
     settings: 'rihla_pos_settings_v1'
   };
 
   const DEFAULT_ADMIN = { id: 'rihla-admin', pass: 'rihla2026' };
   const DEFAULT_SALES = { id: 'rihla-sales', pass: 'sales2026' };
+  const DEFAULT_SALES_2 = { id: 'rihla-sales-2', pass: 'sales2026' };
+
+  const DEFAULT_POS_MENU = [
+    { tab: "Soups", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Thai Thick Soup", prices: ["140", "320"], priceLabel: "1:1 / 1:3", desc: "A rich and hearty Thai-style chicken soup." },
+        { name: "Thai Clear Soup", prices: ["120", "280"], priceLabel: "1:1 / 1:3", desc: "A light Thai-style soup with fresh herbs." }
+      ]},
+      { name: "Mushroom", items: [
+        { name: "Cream of Mushroom (1:1)", price: "200", desc: "A smooth and creamy mushroom soup with a rich, earthy flavour." }
+      ]}
+    ]},
+    { tab: "Appetizers & Starters", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Buffalo Wings (6 Pcs)", price: "180", desc: "Juicy chicken wings tossed in a classic spicy buffalo sauce." },
+        { name: "Chicken Wonton (4 Pcs)", price: "80", desc: "Crispy wontons filled with seasoned chicken, served with a house dip." },
+        { name: "American Fried Chicken", price: "160", desc: "Crispy, golden fried chicken with a flavorful coating." }
+      ]},
+      { name: "Prawn", items: [
+        { name: "Prawn Butter Fry (6 Pcs)", price: "220", desc: "Pan-fried prawns in rich, buttery garlic sauce." }
+      ]},
+      { name: "Vegetable", items: [
+        { name: "Vegetable Spring Roll (4 Pcs)", price: "80", desc: "Crispy rolls filled with fresh vegetables, served with dip." }
+      ]}
+    ]},
+    { tab: "Fresh Salads", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Tandoori Salad", price: "140", desc: "A fresh garden salad with tandoori-style chicken and house dressing." }
+      ]},
+      { name: "Vegetable", items: [
+        { name: "Chick Peas Salad", price: "120", desc: "A protein-rich chickpea salad with fresh vegetables and a light dressing." }
+      ]}
+    ]},
+    { tab: "Sets & Combos", subCategories: [{ name: "Signature Combo", items: [
+      { name: "Kabuli Polow Special Dish", price: "380", desc: "Fragrant rice with aromatic spices, tender Afghani chicken, raita salad and a refreshing soft drink." }
+    ]}]},
+    { tab: "Rice & Biryani", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Hyderabadi Dum Biryani - Chicken", price: "280", desc: "Fragrant basmati rice cooked in traditional Hyderabadi style with tender chicken." },
+        { name: "Morog Polao", price: "320", desc: "Classic Bangladeshi chicken polao with mild spices and a rich aroma." }
+      ]},
+      { name: "Rice", items: [
+        { name: "Plain Polao", price: "80", desc: "Aromatic basmati rice cooked with mild spices and ghee." }
+      ]}
+    ]},
+    { tab: "Fried Rice", subCategories: [{ name: "Vegetable", items: [
+      { name: "Fried Rice", prices: ["180", "480"], priceLabel: "1:1 / 1:3", desc: "Classic fried rice with vegetables." }
+    ]}]},
+    { tab: "Kebabs & Grills", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Tandoori Kabab (6 Pcs)", price: "220", desc: "Classic tandoori chicken with smoky flavours." },
+        { name: "Reshmi Kabab (6 Pcs)", price: "260", desc: "Tender chicken kabab with a mild, flavourful marinade." },
+        { name: "Hariyali Kabab (6 Pcs)", price: "220", desc: "Chicken kabab marinated with fresh herbs and green spices." },
+        { name: "Chicken Bihari Kabab (6 Pcs)", price: "300" },
+        { name: "Chicken Afghani Kabab (6 Pcs)", price: "220", desc: "Tender chicken kabab with a rich, creamy marinade." }
+      ]},
+      { name: "Beef", items: [
+        { name: "Beef Afghani Kabab (6 Pcs)", price: "220" },
+        { name: "Beef Boti Kabab (6 Pcs)", price: "320", desc: "Juicy beef boti grilled with flavourful spices." }
+      ]}
+    ]},
+    { tab: "Curries & Gravies", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Butter Chicken Masala", price: "180", desc: "Tender chicken in a rich, creamy tomato and butter gravy." },
+        { name: "Chicken Malai Curry", price: "200", desc: "Chicken in a mild, creamy white gravy with subtle spices." },
+        { name: "Chicken Korma", price: "180", desc: "Chicken cooked with caramelized onions in a flavourful gravy." }
+      ]},
+      { name: "Beef", items: [
+        { name: "Beef Korai", price: "240", desc: "Slow-cooked beef in a traditional korai-style spicy masala." },
+        { name: "Beef Achari", price: "240", desc: "Beef cooked with pickling spices for a tangy and bold flavour." },
+        { name: "Beef Bhuna", price: "240", desc: "Tender beef simmered in a rich, aromatic bhuna masala." }
+      ]}
+    ]},
+    { tab: "Hash Special Dishes", subCategories: [{ name: "Mutton", items: [
+      { name: "Hash Bhuna (200 gm)", price: "320", desc: "Tender mutton bhuna with rich spices." },
+      { name: "Hash Korai", price: "320", desc: "Mutton cooked in korai style with spices." }
+    ]}]},
+    { tab: "Noodles & Sizzlers", subCategories: [
+      { name: "Mixed", items: [
+        { name: "Mixed Chowmein", price: "220", desc: "Stir-fried noodles with chicken, egg and vegetables." }
+      ]},
+      { name: "Beef", items: [
+        { name: "Beef Sizzling", price: "340", desc: "Sizzling beef served on a hot plate with vegetables and signature sauce." }
+      ]},
+      { name: "Chicken", items: [
+        { name: "Chicken Sizzling", price: "320", desc: "Sizzling chicken served on a hot plate with vegetables." }
+      ]}
+    ]},
+    { tab: "Pasta", subCategories: [
+      { name: "Chicken", items: [
+        { name: "Neapolian Pasta", price: "180", desc: "A tomato-based pasta with herbs and chicken." },
+        { name: "Garlic Creamy Pasta", price: "320", desc: "Pasta in a creamy garlic sauce with sauteed chicken." }
+      ]},
+      { name: "Vegetable", items: [
+        { name: "White Sauce Pasta", price: "220", desc: "Creamy pasta cooked in a rich, velvety white sauce." },
+        { name: "Spaghetti Pasta", price: "230", desc: "Classic spaghetti tossed in a savoury tomato-herb sauce." }
+      ]}
+    ]},
+    { tab: "Indian Breads", subCategories: [{ name: "Naan", items: [
+      { name: "Garlic Naan", price: "60", desc: "Soft naan baked with garlic and herbs." },
+      { name: "Plain Naan", price: "50", desc: "Classic tandoor-baked naan, soft and fluffy." },
+      { name: "Butter Naan", price: "60", desc: "Soft naan brushed with rich, creamy butter." }
+    ]}]}
+  ];
 
   const DEFAULT_INVENTORY = [
     { id: 'inv-1', name: 'Basmati Rice', category: 'Rice & Dry Goods', qty: 45, unit: 'kg', min: 15, cost: 165 },
@@ -73,6 +179,30 @@
     localStorage.setItem(key, JSON.stringify(value));
   }
 
+  function cloneMenuData(data) {
+    return JSON.parse(JSON.stringify(data));
+  }
+
+  let posMenuData = readStorage(STORAGE_KEYS.menu, null);
+  if (!Array.isArray(posMenuData) || !posMenuData.length) {
+    posMenuData = cloneMenuData(DEFAULT_POS_MENU);
+  }
+
+  window.RihlaMenu = {
+    getDefault: () => cloneMenuData(DEFAULT_POS_MENU),
+    get: () => posMenuData,
+    save: nextMenu => {
+      posMenuData = cloneMenuData(nextMenu);
+      writeStorage(STORAGE_KEYS.menu, posMenuData);
+      return posMenuData;
+    },
+    reset: () => {
+      localStorage.removeItem(STORAGE_KEYS.menu);
+      posMenuData = cloneMenuData(DEFAULT_POS_MENU);
+      return posMenuData;
+    }
+  };
+
   function getAccountsConfig() {
     let config = readStorage(STORAGE_KEYS.accounts, null);
     if (!config || !config.admin || !config.admin.id || !config.admin.passHash) {
@@ -84,13 +214,26 @@
       config = {
         admin,
         salesUsers: [
-          { id: DEFAULT_SALES.id, passHash: hashPass(DEFAULT_SALES.pass), active: true }
-        ]
+          { id: DEFAULT_SALES.id, passHash: hashPass(DEFAULT_SALES.pass), active: true },
+          { id: DEFAULT_SALES_2.id, passHash: hashPass(DEFAULT_SALES_2.pass), active: true }
+        ],
+        defaultSales2Seeded: true
       };
       writeStorage(STORAGE_KEYS.accounts, config);
     }
     if (!Array.isArray(config.salesUsers)) {
       config.salesUsers = [];
+    }
+    if (!config.defaultSales2Seeded) {
+      if (config.admin.id !== DEFAULT_SALES_2.id
+        && !config.salesUsers.some(user => user.id === DEFAULT_SALES_2.id)) {
+        config.salesUsers.push({
+          id: DEFAULT_SALES_2.id,
+          passHash: hashPass(DEFAULT_SALES_2.pass),
+          active: true
+        });
+      }
+      config.defaultSales2Seeded = true;
       writeStorage(STORAGE_KEYS.accounts, config);
     }
     return config;
@@ -113,6 +256,30 @@
     return readStorage(STORAGE_KEYS.orders, []);
   }
 
+  function getAuditEvents() {
+    return readStorage(STORAGE_KEYS.audit, []);
+  }
+
+  function recordAuditEvent(action, items, order = null) {
+    const events = getAuditEvents();
+    events.unshift({
+      id: `ACT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      occurredAt: new Date().toISOString(),
+      staffId: state.staffId || 'unknown',
+      role: state.role || 'unknown',
+      action,
+      orderId: order?.id || '',
+      total: order ? Number(order.total || 0) : null,
+      items: (items || []).map(item => ({
+        name: item.name || '',
+        variant: item.variant || '',
+        qty: Number(item.qty || 0),
+        price: Number(item.price || 0)
+      }))
+    });
+    writeStorage(STORAGE_KEYS.audit, events);
+  }
+
   let toastTimer = null;
   function showToast(msg) {
     const toast = document.getElementById('posToast');
@@ -122,6 +289,14 @@
     toast.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
+  }
+
+  function renderManagementPasswordStatus() {
+    const status = document.getElementById('managementPasswordStatus');
+    if (!status || state.role !== 'admin') return;
+    status.textContent = getAccountsConfig().managementPassHash
+      ? 'Configured. Salespeople will need this password for removal and void actions.'
+      : 'Not configured. Set a password to enable approved removal and void actions.';
   }
 
   // ==========================================
@@ -141,7 +316,11 @@
     invLowOnly: false,
     ordersSearch: '',
     menuSearch: '',
-    menuCategory: 'All'
+    menuCategory: 'All',
+    dailyReportMode: 'today',
+    dailyRangeStart: '',
+    dailyRangeEnd: '',
+    pendingManagementAction: null
   };
 
   // ==========================================
@@ -195,6 +374,9 @@
     state.staffId = null;
     state.role = null;
     state.cart = [];
+    state.pendingManagementAction = null;
+    document.getElementById('managementApprovalForm').reset();
+    document.getElementById('managementApprovalModal').classList.add('hidden');
     sessionStorage.removeItem(STORAGE_KEYS.session);
     posApp.classList.add('hidden');
     loginScreen.classList.remove('hidden');
@@ -405,6 +587,81 @@
     document.getElementById('cartTotal').textContent = formatMoney(totals.total);
   }
 
+  function removeCartItem(itemKey, price) {
+    const index = state.cart.findIndex(item => item.key === itemKey && item.price === price);
+    if (index === -1) {
+      showToast('That cart item is no longer available.');
+      return;
+    }
+    recordAuditEvent('cart-item-removed', [state.cart[index]]);
+    state.cart.splice(index, 1);
+    renderCart();
+  }
+
+  function clearCart() {
+    if (!state.cart.length) return;
+    recordAuditEvent('cart-cleared', state.cart);
+    state.cart = [];
+    renderCart();
+  }
+
+  function voidOrder(orderId) {
+    const orders = getOrders();
+    const order = orders.find(item => item.id === orderId);
+    if (!order) {
+      showToast('Order not found.');
+      return;
+    }
+    if (state.role !== 'admin' && order.soldBy !== state.staffId) {
+      showToast('You can only void your own orders.');
+      return;
+    }
+    recordAuditEvent('order-voided', order.items || [], order);
+    writeStorage(STORAGE_KEYS.orders, orders.filter(item => item.id !== orderId));
+    renderDailyReport();
+    if (state.role === 'admin') renderOrders();
+    showToast(`Order ${orderId} voided.`);
+  }
+
+  function performManagementAction(action) {
+    if (action.type === 'remove-cart-item') {
+      removeCartItem(action.itemKey, action.price);
+      return;
+    }
+    if (action.type === 'clear-cart') {
+      clearCart();
+      return;
+    }
+    if (action.type === 'void-order') {
+      voidOrder(action.orderId);
+      return;
+    }
+    showToast('The requested action could not be completed.');
+  }
+
+  function requestManagementApproval(action) {
+    if (state.role !== 'sales') {
+      performManagementAction(action);
+      return;
+    }
+    if (!getAccountsConfig().managementPassHash) {
+      showToast('Management approval password is not set. Ask an admin to configure it in Settings.');
+      return;
+    }
+
+    state.pendingManagementAction = action;
+    document.getElementById('managementApprovalTitle').textContent = 'Management Approval Required';
+    document.getElementById('managementApprovalMessage').textContent = action.type === 'void-order'
+      ? `Enter the management password to void order ${action.orderId}.`
+      : action.type === 'clear-cart'
+        ? 'Enter the management password to clear all items from the current order.'
+        : 'Enter the management password to remove this item from the current order.';
+    document.getElementById('managementApprovalPassword').value = '';
+    document.getElementById('managementApprovalError').classList.add('hidden');
+    document.getElementById('managementApprovalModal').classList.remove('hidden');
+    document.getElementById('managementApprovalPassword').focus();
+  }
+
   // ==========================================
   // INVENTORY (ADMIN ONLY)
   // ==========================================
@@ -585,14 +842,118 @@
   // ==========================================
   // DAILY SALES REPORT (SALESPERSON & ADMIN)
   // ==========================================
+  function formatReportDate(dateKey) {
+    return new Date(`${dateKey}T12:00:00`).toLocaleDateString(undefined, {
+      weekday: 'short',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+  }
+
+  function getDailyReportPeriod() {
+    const todayKey = getLocalDateKey();
+    if (state.role !== 'admin' || state.dailyReportMode === 'today') {
+      return { mode: 'today', start: todayKey, end: todayKey, label: formatReportDate(todayKey), fileSlug: todayKey };
+    }
+    if (state.dailyReportMode === 'all') {
+      return { mode: 'all', start: null, end: null, label: 'All time', fileSlug: 'all-time' };
+    }
+
+    const start = state.dailyRangeStart;
+    const end = state.dailyRangeEnd;
+    const label = start === end
+      ? formatReportDate(start)
+      : `${formatReportDate(start)} – ${formatReportDate(end)}`;
+    return { mode: 'range', start, end, label, fileSlug: `${start}-to-${end}` };
+  }
+
   function getDailyReportOrders() {
     const todayKey = getLocalDateKey();
-    const orders = getOrders().filter(o => o.createdAt && getLocalDateKey(o.createdAt) === todayKey);
-    if (state.role === 'admin') return orders;
-    return orders.filter(o => o.soldBy === state.staffId);
+    const period = getDailyReportPeriod();
+    return getOrders().filter(order => {
+      if (!order.createdAt) return false;
+      if (state.role !== 'admin' && order.soldBy !== state.staffId) return false;
+      const dateKey = getLocalDateKey(order.createdAt);
+      if (period.mode === 'all' && state.role === 'admin') return true;
+      if (period.mode === 'range' && state.role === 'admin') {
+        return dateKey >= period.start && dateKey <= period.end;
+      }
+      return dateKey === todayKey;
+    });
+  }
+
+  function getAuditActionLabel(action) {
+    const labels = {
+      'cart-item-removed': 'Cart Item Removed',
+      'cart-cleared': 'Cart Cleared',
+      'order-voided': 'Order Voided'
+    };
+    return labels[action] || 'Activity';
+  }
+
+  function formatAuditItems(items) {
+    return (Array.isArray(items) ? items : []).filter(item => item && typeof item === 'object').map(item =>
+      `${Number(item.qty || 0)}x ${item.name || 'Unknown item'}${item.variant ? ` (${item.variant})` : ''} @ ${formatMoney(Number(item.price || 0))}`
+    ).join('; ');
+  }
+
+  function getAuditEventsForReport() {
+    const period = getDailyReportPeriod();
+    const storedEvents = getAuditEvents();
+    return (Array.isArray(storedEvents) ? storedEvents : []).filter(event => {
+      if (!event || typeof event !== 'object') return false;
+      if (!event.occurredAt) return false;
+      const eventDate = new Date(event.occurredAt);
+      if (Number.isNaN(eventDate.getTime())) return false;
+      const dateKey = getLocalDateKey(eventDate);
+      if (period.mode === 'all') return true;
+      if (period.mode === 'range') return dateKey >= period.start && dateKey <= period.end;
+      return dateKey === period.start;
+    });
+  }
+
+  function renderAuditReport() {
+    const tbody = document.getElementById('adminActivityTableBody');
+    if (state.role !== 'admin') {
+      tbody.innerHTML = '';
+      return;
+    }
+    const events = getAuditEventsForReport();
+    document.getElementById('adminActivityCount').textContent =
+      `${events.length} ${events.length === 1 ? 'action' : 'actions'}`;
+    document.getElementById('adminActivityDateLabel').textContent = getDailyReportPeriod().label;
+
+    if (!events.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-neutral-500 text-sm">No item removals or voids during this period.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = events.map(event => {
+      const dateText = new Date(event.occurredAt).toLocaleString();
+      const roleLabel = event.role === 'admin' ? 'Admin' : event.role === 'sales' ? 'Sales' : '—';
+      const orderTotal = event.action === 'order-voided' ? formatMoney(Number(event.total || 0)) : '—';
+      return `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="py-3 px-4 text-xs text-neutral-400 whitespace-nowrap">${escapeHtml(dateText)}</td>
+          <td class="py-3 px-4 text-xs text-white">${escapeHtml(event.staffId || '—')} <span class="text-neutral-500">(${roleLabel})</span></td>
+          <td class="py-3 px-4 text-xs text-amber-300">${escapeHtml(getAuditActionLabel(event.action))}</td>
+          <td class="py-3 px-4 text-xs text-gold-400">${escapeHtml(event.orderId || '—')}</td>
+          <td class="py-3 px-4 text-xs text-neutral-300">${escapeHtml(formatAuditItems(event.items)) || '—'}</td>
+          <td class="py-3 px-4 text-right text-xs text-white">${orderTotal}</td>
+        </tr>
+      `;
+    }).join('');
   }
 
   function renderDailyReport() {
+    const todayKey = getLocalDateKey();
+    const startInput = document.getElementById('dailyRangeStart');
+    const endInput = document.getElementById('dailyRangeEnd');
+    if (!startInput.value) startInput.value = todayKey;
+    if (!endInput.value) endInput.value = todayKey;
+
+    const period = getDailyReportPeriod();
     const dailyOrders = getDailyReportOrders();
     const totalSales = dailyOrders.reduce((s, o) => s + Number(o.total || 0), 0);
     const totalCustomers = dailyOrders.reduce((s, o) => s + Math.max(1, Number(o.guests || 1)), 0);
@@ -605,10 +966,23 @@
     });
 
     const scopeText = state.role === 'admin'
-      ? `All staff sales for ${new Date().toLocaleDateString()}`
-      : `Daily sales for ${state.staffId} • ${new Date().toLocaleDateString()}`;
+      ? `All staff sales • ${period.label}`
+      : `Daily sales for ${state.staffId} • ${period.label}`;
+    const reportTitle = period.mode === 'today' ? 'Daily Sales Report' : 'Sales Report';
+    const salesLabel = period.mode === 'today'
+      ? 'Total Sales Today'
+      : period.mode === 'all' ? 'All-Time Sales' : 'Total Sales for Period';
+    const tableTitle = period.mode === 'today'
+      ? "Today's Completed Sales"
+      : period.mode === 'all' ? 'All Completed Sales' : `Completed Sales • ${period.label}`;
+    document.getElementById('dailyReportTitle').textContent = reportTitle;
     document.getElementById('dailyReportSubtitle').textContent = scopeText;
-    document.getElementById('dailyDateLabel').textContent = new Date().toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+    document.getElementById('dailyStatSalesLabel').textContent = salesLabel;
+    document.getElementById('dailySalesTableTitle').textContent = tableTitle;
+    document.getElementById('dailyDateLabel').textContent = period.label;
+    document.getElementById('dailyExportExcelLabel').textContent = period.mode === 'today'
+      ? 'Download Daily Excel (.xlsx)'
+      : 'Download Sales Excel (.xlsx)';
     document.getElementById('dailyStatSales').textContent = formatMoney(totalSales);
     document.getElementById('dailyStatCustomers').textContent = String(totalCustomers);
     document.getElementById('dailyStatOrdersSub').textContent = `${dailyOrders.length} ${dailyOrders.length === 1 ? 'order' : 'orders'} completed`;
@@ -618,16 +992,21 @@
       .map(([method, amt]) => `<div class="flex justify-between gap-2"><span class="text-neutral-400">${escapeHtml(method)}</span><span class="font-medium text-white">${formatMoney(amt)}</span></div>`)
       .join('');
 
+    renderAuditReport();
+
     const tbody = document.getElementById('dailyTableBody');
     if (!dailyOrders.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-neutral-500 text-sm">No sales recorded today yet.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-neutral-500 text-sm">No sales recorded for this report period.</td></tr>`;
       return;
     }
 
     tbody.innerHTML = dailyOrders.map(order => {
       const itemCount = (order.items || []).reduce((s, i) => s + Number(i.qty || 0), 0);
       const summary = (order.items || []).slice(0, 2).map(i => `${i.qty}x ${i.name}`).join(', ') + ((order.items || []).length > 2 ? '…' : '');
-      const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const orderDate = new Date(order.createdAt);
+      const timeStr = period.mode === 'today'
+        ? orderDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : orderDate.toLocaleString();
       const guests = Math.max(1, Number(order.guests || 1));
       return `
         <tr class="hover:bg-white/[0.02]">
@@ -641,6 +1020,7 @@
           <td class="py-3 px-4 font-semibold text-white">${formatMoney(order.total)}</td>
           <td class="py-3 px-4 text-right whitespace-nowrap">
             <button type="button" class="daily-receipt-btn text-xs text-gold-400 hover:underline" data-id="${escapeHtml(order.id)}">Receipt</button>
+            ${state.role === 'sales' ? `<button type="button" class="daily-void-btn text-xs text-red-400 hover:underline ml-2" data-id="${escapeHtml(order.id)}">Void</button>` : ''}
           </td>
         </tr>
       `;
@@ -649,7 +1029,7 @@
 
   function downloadDailyExcel() {
     const dailyOrders = getDailyReportOrders();
-    const todayKey = getLocalDateKey();
+    const period = getDailyReportPeriod();
     const totalSales = dailyOrders.reduce((s, o) => s + Number(o.total || 0), 0);
     const totalCustomers = dailyOrders.reduce((s, o) => s + Math.max(1, Number(o.guests || 1)), 0);
     const avgOrder = dailyOrders.length ? Math.round(totalSales / dailyOrders.length) : 0;
@@ -667,13 +1047,13 @@
       summaryRows.push([colA, colB]);
     };
 
-    addHeader('The Rihla Lounge — Daily Sales Report', '');
-    summaryRows.push(['Report Date', new Date().toLocaleDateString()]);
+    addHeader(`The Rihla Lounge — ${period.mode === 'today' ? 'Daily Sales Report' : 'Sales Report'}`, '');
+    summaryRows.push(['Report Period', period.label]);
     summaryRows.push(['Generated At', new Date().toLocaleString()]);
     summaryRows.push(['Staff ID', state.role === 'admin' ? `${state.staffId} (All Staff)` : state.staffId]);
     summaryRows.push(['', '']);
 
-    addHeader('Daily Metrics', 'Value');
+    addHeader('Sales Metrics', 'Value');
     summaryRows.push(['Number of Customers', totalCustomers]);
     summaryRows.push(['Completed Orders', dailyOrders.length]);
     summaryRows.push(['Total Sales Amount (BDT)', Math.round(totalSales)]);
@@ -684,10 +1064,10 @@
     Object.entries(paymentTotals).forEach(([method, amt]) => summaryRows.push([method, Math.round(amt)]));
 
     const orderRows = [
-      ['Order ID', 'Time', 'Sold By', 'Order Type', 'Table #', 'Customer Name', 'Mobile Number', 'Membership No.', 'Guests', 'Items Count', 'Subtotal (BDT)', 'Discount (BDT)', 'VAT & Service (BDT)', 'Total (BDT)', 'Payment Method'],
+      ['Order ID', 'Date / Time', 'Sold By', 'Order Type', 'Table #', 'Customer Name', 'Mobile Number', 'Membership No.', 'Guests', 'Items Count', 'Subtotal (BDT)', 'Discount (BDT)', 'VAT & Service (BDT)', 'Total (BDT)', 'Payment Method'],
       ...dailyOrders.map(o => [
         o.id || '',
-        new Date(o.createdAt).toLocaleTimeString(),
+        new Date(o.createdAt).toLocaleString(),
         o.soldBy || '',
         o.orderType || '',
         o.tableRef || '',
@@ -705,10 +1085,10 @@
     ];
 
     const itemRows = [
-      ['Order ID', 'Time', 'Item Name', 'Variant', 'Unit Price (BDT)', 'Quantity', 'Line Total (BDT)']
+      ['Order ID', 'Date / Time', 'Item Name', 'Variant', 'Unit Price (BDT)', 'Quantity', 'Line Total (BDT)']
     ];
     dailyOrders.forEach(o => {
-      const tStr = new Date(o.createdAt).toLocaleTimeString();
+      const tStr = new Date(o.createdAt).toLocaleString();
       (o.items || []).forEach(item => {
         itemRows.push([
           o.id || '',
@@ -722,20 +1102,38 @@
       });
     });
 
-    const blob = buildXlsxWorkbook([
-      { name: 'Daily Summary', rows: summaryRows, headerRows: summaryHeaderRows },
-      { name: 'Today Orders', rows: orderRows },
-      { name: 'Today Items', rows: itemRows }
-    ]);
+    const workbookSheets = [
+      { name: 'Sales Summary', rows: summaryRows, headerRows: summaryHeaderRows },
+      { name: 'Orders', rows: orderRows },
+      { name: 'Items', rows: itemRows }
+    ];
+    if (state.role === 'admin') {
+      const activityRows = [
+        ['Date / Time', 'Staff ID', 'Role', 'Action', 'Order ID', 'Items', 'Order Total (BDT)'],
+        ...getAuditEventsForReport().map(event => [
+          new Date(event.occurredAt).toLocaleString(),
+          event.staffId || '',
+          event.role || '',
+          getAuditActionLabel(event.action),
+          event.orderId || '',
+          formatAuditItems(event.items),
+          event.action === 'order-voided' ? Math.round(Number(event.total || 0)) : ''
+        ])
+      ];
+      workbookSheets.push({ name: 'Activity Log', rows: activityRows });
+    }
+
+    const blob = buildXlsxWorkbook(workbookSheets);
 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     const staffSlug = state.role === 'admin' ? 'all' : (state.staffId || 'sales');
-    a.download = `Rihla-Daily-Sales-${staffSlug}-${todayKey}.xlsx`;
+    const reportSlug = period.mode === 'today' ? 'Daily-Sales' : 'Sales';
+    a.download = `Rihla-${reportSlug}-${staffSlug}-${period.fileSlug}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Daily Sales Excel (.xlsx) downloaded.');
+    showToast(`${period.mode === 'today' ? 'Daily Sales' : 'Sales'} Excel (.xlsx) downloaded.`);
   }
 
   // ==========================================
@@ -1212,6 +1610,40 @@
     `).join('');
   }
 
+  function downloadMenuExcel() {
+    if (state.role !== 'admin') {
+      showToast('Only Admin can export the menu.');
+      return;
+    }
+
+    const menuRows = [
+      ['Category', 'Subcategory', 'Item Name', 'Price(s) (BDT)', 'Portion Label', 'Description']
+    ];
+    getCurrentMenuData().forEach(cat => {
+      (cat.subCategories || []).forEach(sub => {
+        (sub.items || []).forEach(item => {
+          menuRows.push([
+            cat.tab || '',
+            sub.name || '',
+            item.name || '',
+            item.prices ? item.prices.join(' / ') : (item.price || ''),
+            item.priceLabel || '',
+            item.desc || ''
+          ]);
+        });
+      });
+    });
+
+    const blob = buildXlsxWorkbook([{ name: 'Menu', rows: menuRows }]);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `The-Rihla-Lounge-Menu-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Menu Excel (.xlsx) downloaded.');
+  }
+
   function populateMenuModalSuggestions(selectedCategory = '') {
     const data = getCurrentMenuData();
     const catList = document.getElementById('menuCatSuggestions');
@@ -1280,7 +1712,10 @@
     if (tabName === 'inventory') renderInventory();
     if (tabName === 'orders') renderOrders();
     if (tabName === 'menu') renderMenuManager();
-    if (tabName === 'settings') renderSalesAccounts();
+    if (tabName === 'settings') {
+      renderSalesAccounts();
+      renderManagementPasswordStatus();
+    }
   }
 
   let workspaceInitialized = false;
@@ -1377,6 +1812,14 @@
         const idx = Number(qtyBtn.dataset.idx);
         const delta = Number(qtyBtn.dataset.delta);
         if (state.cart[idx]) {
+          if (state.role === 'sales' && delta < 0 && state.cart[idx].qty <= 1) {
+            requestManagementApproval({
+              type: 'remove-cart-item',
+              itemKey: state.cart[idx].key,
+              price: state.cart[idx].price
+            });
+            return;
+          }
           state.cart[idx].qty += delta;
           if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
           renderCart();
@@ -1385,14 +1828,23 @@
       }
       const remBtn = e.target.closest('.cart-remove-btn');
       if (remBtn) {
-        state.cart.splice(Number(remBtn.dataset.idx), 1);
-        renderCart();
+        const item = state.cart[Number(remBtn.dataset.idx)];
+        if (!item) return;
+        if (state.role === 'sales') {
+          requestManagementApproval({ type: 'remove-cart-item', itemKey: item.key, price: item.price });
+        } else {
+          removeCartItem(item.key, item.price);
+        }
       }
     });
 
     document.getElementById('clearCartBtn').addEventListener('click', () => {
-      state.cart = [];
-      renderCart();
+      if (!state.cart.length) return;
+      if (state.role === 'sales') {
+        requestManagementApproval({ type: 'clear-cart' });
+        return;
+      }
+      clearCart();
     });
 
     document.getElementById('cartDiscountPct').addEventListener('input', renderCart);
@@ -1406,6 +1858,9 @@
           b.classList.toggle('text-gold-400', active);
           b.classList.toggle('text-neutral-400', !active);
         });
+        const tableInput = document.getElementById('orderTableRef');
+        tableInput.classList.toggle('hidden', state.orderType === 'Delivery');
+        if (state.orderType === 'Delivery') tableInput.value = '';
       });
     });
 
@@ -1441,7 +1896,7 @@
         soldBy: state.staffId || 'unknown',
         soldByRole: state.role || 'sales',
         orderType: state.orderType,
-        tableRef: document.getElementById('orderTableRef').value.trim(),
+        tableRef: state.orderType === 'Delivery' ? '' : document.getElementById('orderTableRef').value.trim(),
         customerName: document.getElementById('orderCustomerName').value.trim(),
         customerPhone: document.getElementById('orderCustomerPhone').value.trim(),
         membershipNo: document.getElementById('orderMembershipNo').value.trim(),
@@ -1471,12 +1926,53 @@
     });
 
     // Daily report actions (Salesperson & Admin)
+    document.getElementById('dailyApplyRangeBtn')?.addEventListener('click', () => {
+      if (state.role !== 'admin') return;
+      const start = document.getElementById('dailyRangeStart').value;
+      const end = document.getElementById('dailyRangeEnd').value;
+      const error = document.getElementById('dailyRangeError');
+      if (!start || !end || start > end) {
+        error.textContent = !start || !end
+          ? 'Choose both a start date and an end date.'
+          : 'The start date must be on or before the end date.';
+        error.classList.remove('hidden');
+        return;
+      }
+      state.dailyRangeStart = start;
+      state.dailyRangeEnd = end;
+      state.dailyReportMode = 'range';
+      error.classList.add('hidden');
+      renderDailyReport();
+    });
+    document.getElementById('dailyTodayBtn')?.addEventListener('click', () => {
+      if (state.role !== 'admin') return;
+      const todayKey = getLocalDateKey();
+      state.dailyReportMode = 'today';
+      state.dailyRangeStart = '';
+      state.dailyRangeEnd = '';
+      document.getElementById('dailyRangeStart').value = todayKey;
+      document.getElementById('dailyRangeEnd').value = todayKey;
+      document.getElementById('dailyRangeError').classList.add('hidden');
+      renderDailyReport();
+    });
+    document.getElementById('dailyAllTimeBtn')?.addEventListener('click', () => {
+      if (state.role !== 'admin') return;
+      state.dailyReportMode = 'all';
+      document.getElementById('dailyRangeError').classList.add('hidden');
+      renderDailyReport();
+    });
     document.getElementById('dailyExportExcelBtn')?.addEventListener('click', downloadDailyExcel);
     document.getElementById('dailyTableBody')?.addEventListener('click', e => {
       const recBtn = e.target.closest('.daily-receipt-btn');
-      if (!recBtn) return;
-      const order = getDailyReportOrders().find(o => o.id === recBtn.dataset.id);
-      if (order) showReceipt(order);
+      if (recBtn) {
+        const order = getDailyReportOrders().find(o => o.id === recBtn.dataset.id);
+        if (order) showReceipt(order);
+        return;
+      }
+      const voidBtn = e.target.closest('.daily-void-btn');
+      if (voidBtn && state.role === 'sales') {
+        requestManagementApproval({ type: 'void-order', orderId: voidBtn.dataset.id });
+      }
     });
 
     // Inventory filters & modal (Admin)
@@ -1567,11 +2063,37 @@
       }
       const delBtn = e.target.closest('.ord-del-btn');
       if (delBtn) {
-        const orders = getOrders().filter(o => o.id !== delBtn.dataset.id);
-        writeStorage(STORAGE_KEYS.orders, orders);
-        renderOrders();
-        showToast(`Order ${delBtn.dataset.id} voided.`);
+        voidOrder(delBtn.dataset.id);
       }
+    });
+
+    document.getElementById('cancelManagementApproval').addEventListener('click', () => {
+      state.pendingManagementAction = null;
+      document.getElementById('managementApprovalForm').reset();
+      document.getElementById('managementApprovalModal').classList.add('hidden');
+    });
+    document.getElementById('managementApprovalForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (state.role !== 'sales') return;
+      const error = document.getElementById('managementApprovalError');
+      const accounts = getAccountsConfig();
+      if (!accounts.managementPassHash) {
+        error.textContent = 'Management approval password is not configured. Ask an admin to set it in Settings.';
+        error.classList.remove('hidden');
+        return;
+      }
+      const password = document.getElementById('managementApprovalPassword').value;
+      if (hashPass(password) !== accounts.managementPassHash) {
+        error.textContent = 'Incorrect management password.';
+        error.classList.remove('hidden');
+        document.getElementById('managementApprovalPassword').focus();
+        return;
+      }
+      const action = state.pendingManagementAction;
+      state.pendingManagementAction = null;
+      document.getElementById('managementApprovalForm').reset();
+      document.getElementById('managementApprovalModal').classList.add('hidden');
+      if (action) performManagementAction(action);
     });
 
     // Menu Manager (Admin)
@@ -1789,6 +2311,28 @@
       }
     });
 
+    // Settings: Management approval password
+    document.getElementById('managementPasswordForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (state.role !== 'admin') return;
+      const password = document.getElementById('managementPassword').value;
+      const confirmation = document.getElementById('managementPasswordConfirm').value;
+      if (password.length < 6) {
+        showToast('Management password must be at least 6 characters.');
+        return;
+      }
+      if (password !== confirmation) {
+        showToast('Management passwords do not match.');
+        return;
+      }
+      const accounts = getAccountsConfig();
+      accounts.managementPassHash = hashPass(password);
+      writeStorage(STORAGE_KEYS.accounts, accounts);
+      document.getElementById('managementPasswordForm').reset();
+      renderManagementPasswordStatus();
+      showToast('Management approval password saved.');
+    });
+
     // Settings: Billing rates
     document.getElementById('billingSettingsForm').addEventListener('submit', e => {
       e.preventDefault();
@@ -1803,6 +2347,7 @@
     // Excel export triggers (Orders tab + Settings tab)
     document.getElementById('ordersExportExcelBtn')?.addEventListener('click', downloadFullExcel);
     document.getElementById('settingsExportExcelBtn')?.addEventListener('click', downloadFullExcel);
+    document.getElementById('menuExportExcelBtn')?.addEventListener('click', downloadMenuExcel);
 
     // JSON Backup export / import
     document.getElementById('exportDataBtn').addEventListener('click', () => {
@@ -1811,6 +2356,7 @@
         exportedAt: new Date().toISOString(),
         inventory: getInventory(),
         orders: getOrders(),
+        auditLog: getAuditEvents(),
         settings: getBillingSettings(),
         menuData: getCurrentMenuData()
       };
@@ -1834,6 +2380,7 @@
           const data = JSON.parse(String(reader.result));
           if (Array.isArray(data.inventory)) writeStorage(STORAGE_KEYS.inventory, data.inventory);
           if (Array.isArray(data.orders)) writeStorage(STORAGE_KEYS.orders, data.orders);
+          if (Array.isArray(data.auditLog)) writeStorage(STORAGE_KEYS.audit, data.auditLog);
           if (data.settings && typeof data.settings === 'object') writeStorage(STORAGE_KEYS.settings, data.settings);
           if (Array.isArray(data.menuData) && data.menuData.length && window.RihlaMenu) window.RihlaMenu.save(data.menuData);
           initWorkspace();
