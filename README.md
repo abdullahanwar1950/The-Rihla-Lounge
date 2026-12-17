@@ -33,6 +33,8 @@ The gateway validates the secret, sets an `HttpOnly`, `SameSite=Lax` session coo
 
 The holding page's support link opens WhatsApp at `+880 1612-947726`.
 
+To preview the exact holding-page design with VS Code Live Server, open `http://127.0.0.1:5500/maintenance.html`. Live Server is only a static preview: the main `/` page will remain the regular homepage there because Live Server does not run Vercel Functions. The deployed Vercel URL shows the holding screen at `/` when `MAINTENANCE_MODE=true`.
+
 ### Deployment check
 
 This repository is a static site with no local Node.js or Vercel CLI installed. The gateway is configured for Vercel's Node.js Functions and includes the existing static files in its function bundle. After deploying, verify that a public request returns status `503` with `Retry-After: 3600` when maintenance is enabled, that the bypass redirects without the query secret and sets the cookie, and that `/pos.html` is denied without the cookie.

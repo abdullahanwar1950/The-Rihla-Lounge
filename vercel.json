@@ -9,6 +9,7 @@
     "api/gateway.js": {
       "includeFiles": [
         "index.html",
+        "maintenance.html",
         "menu.html",
         "pos.html",
         "styles.css",

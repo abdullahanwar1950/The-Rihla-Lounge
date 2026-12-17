@@ -7,6 +7,7 @@ const RETRY_AFTER_SECONDS = "3600";
 const STATIC_FILES = new Map([
   ["/", "index.html"],
   ["/index.html", "index.html"],
+  ["/maintenance.html", "maintenance.html"],
   ["/menu.html", "menu.html"],
   ["/pos.html", "pos.html"],
   ["/styles.css", "styles.css"],
@@ -18,51 +19,6 @@ const CONTENT_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8"
 };
-
-const maintenancePage = `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
-  <title>Something new is loading | The Rihla Lounge</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
-  <style>
-    :root { color-scheme: dark; font-family: "DM Sans", Arial, sans-serif; background: #080808; color: #f3f4f6; }
-    * { box-sizing: border-box; }
-    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 2rem; background: radial-gradient(ellipse at 50% 32%, rgba(200,169,81,.12), transparent 55%), #080808; }
-    main { width: min(100%, 38rem); text-align: center; }
-    .brand { display: inline-flex; align-items: center; gap: .75rem; margin-bottom: 3rem; text-align: left; }
-    .brand-logo { width: 3rem; height: 3rem; object-fit: contain; }
-    .brand-name { font: 600 1.1rem "Playfair Display", Georgia, serif; }
-    .brand-subtitle { margin-top: .2rem; color: #c8a951; font-size: .65rem; letter-spacing: .22em; text-transform: uppercase; }
-    .eyebrow { margin-bottom: 1rem; color: #c8a951; font-size: .75rem; letter-spacing: .24em; text-transform: uppercase; }
-    h1 { margin: 0 auto 1rem; color: #f0d98a; font: 500 clamp(2.2rem, 7vw, 3.5rem)/1.12 "Playfair Display", Georgia, serif; }
-    p { margin: 0 auto; max-width: 32rem; color: #aaa; font-size: 1rem; line-height: 1.75; }
-    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .85rem; margin-top: 2rem; }
-    .actions a { min-height: 2.8rem; display: inline-flex; align-items: center; justify-content: center; padding: .7rem 1.2rem; border: 1px solid rgba(200,169,81,.55); border-radius: 999px; color: #d4af37; text-decoration: none; }
-    .actions a:first-child { border-color: #c8a951; background: #c8a951; color: #0a0a0a; font-weight: 600; }
-    .actions a:hover { filter: brightness(1.12); }
-  </style>
-</head>
-<body>
-  <main>
-    <div class="brand" aria-label="The Rihla Lounge">
-      <img class="brand-logo" src="https://i.ibb.co/4nXE5pjM/Rihla-Logo-no-BG.png" alt="">
-      <span><span class="brand-name">The Rihla</span><span class="brand-subtitle">Lounge</span></span>
-    </div>
-    <div class="eyebrow">A little more time, a better experience</div>
-    <h1>Something new is loading…</h1>
-    <p>We’re putting the finishing touches on a fresh update. Refresh in a little while to see what’s changed.</p>
-    <div class="actions">
-      <a href="/">Check again</a>
-      <a href="https://wa.me/8801612947726" target="_blank" rel="noopener noreferrer">Contact us on WhatsApp</a>
-    </div>
-  </main>
-</body>
-</html>`;
 
 function setCommonHeaders(res) {
   res.setHeader("Cache-Control", "no-store");
@@ -142,10 +98,15 @@ module.exports = function gateway(req, res) {
 
   const bypassed = isBypassed(req, secret);
   if (mode === "true" && !bypassed) {
+    const maintenanceFile = findStaticFile("maintenance.html");
+    if (!maintenanceFile) {
+      console.error("Maintenance page was not included in the Vercel function bundle.");
+      return sendText(res, 500, "The maintenance page is unavailable.");
+    }
     res.statusCode = 503;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Retry-After", RETRY_AFTER_SECONDS);
-    return res.end(maintenancePage);
+    return res.end(fs.readFileSync(maintenanceFile));
   }
 
   if (requestPath === "/pos.html" && !bypassed) {
