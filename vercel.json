@@ -1,0 +1,20 @@
+{
+  "rewrites": [
+    {
+      "source": "/:path*",
+      "destination": "/api/gateway?__maintenance_path=/:path*"
+    }
+  ],
+  "functions": {
+    "api/gateway.js": {
+      "includeFiles": [
+        "index.html",
+        "menu.html",
+        "pos.html",
+        "styles.css",
+        "main.js",
+        "pos.js"
+      ]
+    }
+  }
+}
