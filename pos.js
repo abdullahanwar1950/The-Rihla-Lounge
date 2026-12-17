@@ -451,8 +451,28 @@
   }
 
   function getCurrentMenuData() {
-    if (window.RihlaMenu) return window.RihlaMenu.get();
-    return typeof menuData !== 'undefined' && Array.isArray(menuData) ? menuData : [];
+    const data = window.RihlaMenu
+      ? window.RihlaMenu.get()
+      : (typeof menuData !== 'undefined' && Array.isArray(menuData) ? menuData : []);
+    const itemIds = new Set();
+    let changed = false;
+    data.forEach(category => {
+      (category.subCategories || []).forEach(subCategory => {
+        (subCategory.items || []).forEach(item => {
+          if (!item.id || itemIds.has(item.id)) {
+            let itemId = '';
+            do {
+              itemId = `menu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+            } while (itemIds.has(itemId));
+            item.id = itemId;
+            changed = true;
+          }
+          itemIds.add(item.id);
+        });
+      });
+    });
+    if (changed && window.RihlaMenu) window.RihlaMenu.save(data);
+    return data;
   }
 
   function buildFlatMenu() {
@@ -464,6 +484,7 @@
           list.push({
             category: cat.tab,
             subCategory: sub.name,
+            menuItemId: item.id,
             name: item.name,
             rawPrice: item.price || (item.prices ? item.prices.join(' / ') : '---'),
             options: getItemPriceOptions(item)
@@ -511,7 +532,7 @@
           `<button type="button" class="pos-add-btn px-2.5 py-1 rounded-lg bg-gold-500/10 border border-gold-500/25 text-gold-300 hover:bg-gold-500/25 text-[11px] font-medium" data-menu-idx="${idx}" data-opt-idx="${oi}">${opt.label ? `${escapeHtml(opt.label)}: ` : ''}${formatMoney(opt.price)}</button>`
         ).join('')}</div>`;
       } else {
-        actionsHtml = `<button type="button" class="pos-custom-price-btn px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-neutral-300 hover:border-gold-500/40 hover:text-gold-400 text-xs whitespace-nowrap" data-name="${escapeHtml(item.name)}">Set Price (${escapeHtml(item.rawPrice)})</button>`;
+        actionsHtml = `<button type="button" class="pos-custom-price-btn px-3 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-neutral-300 hover:border-gold-500/40 hover:text-gold-400 text-xs whitespace-nowrap" data-name="${escapeHtml(item.name)}" data-menu-item-id="${escapeHtml(item.menuItemId)}">Set Price (${escapeHtml(item.rawPrice)})</button>`;
       }
 
       const inlineAction = item.options.length <= 1 && (!item.options[0] || !item.options[0].label);
@@ -529,13 +550,13 @@
     grid._renderedItems = filtered;
   }
 
-  function addToCart(name, variant, price) {
-    const key = `${name}__${variant || ''}`;
+  function addToCart(name, variant, price, menuItemId = '') {
+    const key = `${menuItemId || 'custom'}__${name}__${variant || ''}`;
     const existing = state.cart.find(c => c.key === key && c.price === price);
     if (existing) {
       existing.qty += 1;
     } else {
-      state.cart.push({ key, name, variant: variant || '', price, qty: 1 });
+      state.cart.push({ key, menuItemId, name, variant: variant || '', price, qty: 1 });
     }
     renderCart();
   }
@@ -605,6 +626,74 @@
     renderCart();
   }
 
+  function calculateRecipeDeductions(cartItems) {
+    const menuItemsById = new Map();
+    getCurrentMenuData().forEach(category => {
+      (category.subCategories || []).forEach(subCategory => {
+        (subCategory.items || []).forEach(item => menuItemsById.set(item.id, item));
+      });
+    });
+
+    const inventory = getInventory();
+    const inventoryById = new Map(inventory.map(item => [item.id, item]));
+    const deductionsById = new Map();
+    const missingRecipes = new Set();
+    for (const cartItem of cartItems) {
+      const menuItem = menuItemsById.get(cartItem.menuItemId);
+      if (!menuItem || !Array.isArray(menuItem.recipe) || !menuItem.recipe.length) {
+        missingRecipes.add(cartItem.name);
+        continue;
+      }
+      for (const ingredient of menuItem.recipe) {
+        const stockItem = inventoryById.get(ingredient.inventoryId);
+        const amountPerItem = Number(ingredient.quantity);
+        if (!stockItem) {
+          return { error: `Recipe for "${menuItem.name}" references an ingredient that no longer exists in Inventory.` };
+        }
+        if (!Number.isFinite(Number(stockItem.qty))) {
+          return { error: `Inventory quantity for ${stockItem.name} is invalid.` };
+        }
+        if (!Number.isFinite(amountPerItem) || amountPerItem <= 0) {
+          return { error: `Recipe for "${menuItem.name}" has an invalid quantity for ${stockItem.name}.` };
+        }
+        const amount = amountPerItem * Number(cartItem.qty);
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return { error: `Recipe quantity for "${menuItem.name}" is out of range.` };
+        }
+        deductionsById.set(stockItem.id, (deductionsById.get(stockItem.id) || 0) + amount);
+      }
+    }
+
+    const deductions = Array.from(deductionsById, ([inventoryId, quantity]) => ({ inventoryId, quantity }));
+    const updatedInventory = inventory.map(item => {
+      const quantity = deductionsById.get(item.id);
+      return quantity === undefined
+        ? item
+        : { ...item, qty: Number((Number(item.qty) - quantity).toFixed(6)) };
+    });
+    return { deductions, missingRecipes: Array.from(missingRecipes), updatedInventory };
+  }
+
+  function restoreOrderInventory(order) {
+    const deductions = Array.isArray(order.inventoryDeductions) ? order.inventoryDeductions : [];
+    if (!deductions.length) return [];
+
+    const inventory = getInventory();
+    const missingIngredients = [];
+    deductions.forEach(deduction => {
+      const item = inventory.find(entry => entry.id === deduction.inventoryId);
+      const quantity = Number(deduction.quantity);
+      if (!item || !Number.isFinite(Number(item.qty)) || !Number.isFinite(quantity) || quantity <= 0) {
+        missingIngredients.push(deduction.inventoryId || 'unknown');
+        return;
+      }
+      item.qty = Number((Number(item.qty) + quantity).toFixed(6));
+    });
+    writeStorage(STORAGE_KEYS.inventory, inventory);
+    if (state.role === 'admin') renderInventory();
+    return missingIngredients;
+  }
+
   function voidOrder(orderId) {
     const orders = getOrders();
     const order = orders.find(item => item.id === orderId);
@@ -616,11 +705,17 @@
       showToast('You can only void your own orders.');
       return;
     }
+    const missingIngredients = restoreOrderInventory(order);
     recordAuditEvent('order-voided', order.items || [], order);
     writeStorage(STORAGE_KEYS.orders, orders.filter(item => item.id !== orderId));
     renderDailyReport();
     if (state.role === 'admin') renderOrders();
-    showToast(`Order ${orderId} voided.`);
+    const hadInventoryDeductions = Array.isArray(order.inventoryDeductions) && order.inventoryDeductions.length > 0;
+    showToast(missingIngredients.length
+      ? `Order ${orderId} voided; could not restock missing ingredients: ${missingIngredients.join(', ')}.`
+      : hadInventoryDeductions
+        ? `Order ${orderId} voided and recipe ingredients restocked.`
+        : `Order ${orderId} voided.`);
   }
 
   function performManagementAction(action) {
@@ -741,6 +836,20 @@
     document.getElementById('invItemMin').value = item ? item.min : 5;
     document.getElementById('invItemCost').value = item ? item.cost : 0;
     document.getElementById('inventoryModal').classList.remove('hidden');
+  }
+
+  function getMenuItemsUsingIngredient(inventoryId) {
+    const linkedItems = [];
+    getCurrentMenuData().forEach(category => {
+      (category.subCategories || []).forEach(subCategory => {
+        (subCategory.items || []).forEach(item => {
+          if (Array.isArray(item.recipe) && item.recipe.some(ingredient => ingredient.inventoryId === inventoryId)) {
+            linkedItems.push(item);
+          }
+        });
+      });
+    });
+    return linkedItems;
   }
 
   // ==========================================
@@ -1514,19 +1623,26 @@
       ])
     ];
 
+    const inventoryById = new Map(inventory.map(item => [item.id, item]));
     const menuRows = [
-      ['Category', 'Subcategory', 'Item Name', 'Price(s) (BDT)', 'Portion Label', 'Description']
+      ['Category', 'Subcategory', 'Item Name', 'Price(s) (BDT)', 'Portion Label', 'Description', 'Recipe Ingredients', 'Recipe Status']
     ];
     getCurrentMenuData().forEach(cat => {
       (cat.subCategories || []).forEach(sub => {
         (sub.items || []).forEach(item => {
+            const recipe = (Array.isArray(item.recipe) ? item.recipe : []).map(line => {
+              const ingredient = inventoryById.get(line.inventoryId);
+              return `${ingredient ? ingredient.name : `Missing item ${line.inventoryId}`}: ${line.quantity} ${ingredient?.unit || ''}`.trim();
+            }).join('; ');
           menuRows.push([
             cat.tab || '',
             sub.name || '',
             item.name || '',
             item.prices ? item.prices.join(' / ') : (item.price || ''),
             item.priceLabel || '',
-            item.desc || ''
+            item.desc || '',
+            recipe,
+            item.recipeLocked ? 'Locked' : 'Unlocked'
           ]);
         });
       });
@@ -1588,7 +1704,7 @@
 
     const tbody = document.getElementById('menuMgrTableBody');
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-neutral-500 text-sm">No menu items match your filter.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-neutral-500 text-sm">No menu items match your filter.</td></tr>`;
       return;
     }
 
@@ -1602,6 +1718,7 @@
         <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(r.sub)}</td>
         <td class="py-3 px-4 font-semibold text-gold-400 whitespace-nowrap">${escapeHtml(r.priceDisplay)}</td>
         <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(r.item.priceLabel || '—')}</td>
+        <td class="py-3 px-4 text-xs ${r.item.recipe?.length ? 'text-emerald-300' : 'text-amber-300'}">${r.item.recipe?.length ? `${r.item.recipeLocked ? 'Locked · ' : ''}${r.item.recipe.length} ingredient${r.item.recipe.length === 1 ? '' : 's'}` : 'No recipe'}</td>
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <button type="button" class="menu-edit-btn text-xs text-gold-400 hover:underline mr-3" data-ci="${r.ci}" data-si="${r.si}" data-ii="${r.ii}">Edit</button>
           <button type="button" class="menu-del-btn text-xs text-red-400 hover:underline" data-ci="${r.ci}" data-si="${r.si}" data-ii="${r.ii}">Delete</button>
@@ -1617,18 +1734,25 @@
     }
 
     const menuRows = [
-      ['Category', 'Subcategory', 'Item Name', 'Price(s) (BDT)', 'Portion Label', 'Description']
+      ['Category', 'Subcategory', 'Item Name', 'Price(s) (BDT)', 'Portion Label', 'Description', 'Recipe Ingredients', 'Recipe Status']
     ];
+    const inventoryById = new Map(getInventory().map(item => [item.id, item]));
     getCurrentMenuData().forEach(cat => {
       (cat.subCategories || []).forEach(sub => {
         (sub.items || []).forEach(item => {
+          const recipe = (Array.isArray(item.recipe) ? item.recipe : []).map(line => {
+            const ingredient = inventoryById.get(line.inventoryId);
+            return `${ingredient ? ingredient.name : `Missing item ${line.inventoryId}`}: ${line.quantity} ${ingredient?.unit || ''}`.trim();
+          }).join('; ');
           menuRows.push([
             cat.tab || '',
             sub.name || '',
             item.name || '',
             item.prices ? item.prices.join(' / ') : (item.price || ''),
             item.priceLabel || '',
-            item.desc || ''
+              item.desc || '',
+              recipe,
+              item.recipeLocked ? 'Locked' : 'Unlocked'
           ]);
         });
       });
@@ -1659,6 +1783,63 @@
       .map(s => `<option value="${escapeHtml(s)}">`).join('');
   }
 
+  function updateMenuRecipeLockUi(isLocked) {
+    document.getElementById('menuRecipeLocked').value = String(isLocked);
+    document.getElementById('menuRecipeLockStatus').textContent = isLocked
+      ? 'Locked — unlock to edit recipe ingredients.'
+      : 'Unlocked — recipe can be edited.';
+    document.getElementById('toggleMenuRecipeLockBtn').textContent = isLocked ? 'Unlock Recipe' : 'Lock Recipe';
+    document.getElementById('addMenuRecipeIngredientBtn').disabled = isLocked;
+    document.querySelectorAll('#menuRecipeIngredients select, #menuRecipeIngredients input, #menuRecipeIngredients button').forEach(control => {
+      control.disabled = isLocked;
+    });
+  }
+
+  function renderMenuRecipeIngredients(recipe = [], isLocked = false) {
+    const container = document.getElementById('menuRecipeIngredients');
+    const inventory = getInventory();
+    container.innerHTML = recipe.map(line => {
+      const selectedItem = inventory.find(item => item.id === line.inventoryId);
+      const missingOption = line.inventoryId && !selectedItem
+        ? `<option value="${escapeHtml(line.inventoryId)}" selected>(Missing inventory item)</option>`
+        : '';
+      return `
+        <div class="menu-recipe-row grid grid-cols-[minmax(0,1fr)_6rem_auto_auto] items-center gap-2">
+          <select class="recipe-ingredient-select px-3 py-2 rounded-lg text-xs [color-scheme:dark]" aria-label="Recipe ingredient">
+            <option value="">Select ingredient</option>
+            ${missingOption}
+            ${inventory.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === line.inventoryId ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}
+          </select>
+          <input class="recipe-ingredient-quantity px-2.5 py-2 rounded-lg text-xs" type="number" min="0.0001" step="any" value="${escapeHtml(line.quantity ?? '')}" placeholder="Qty" aria-label="Ingredient quantity">
+          <span class="recipe-ingredient-unit text-[11px] text-neutral-400 min-w-8">${escapeHtml(selectedItem?.unit || '')}</span>
+          <button type="button" class="remove-recipe-ingredient text-red-400 hover:text-red-300 text-xs" aria-label="Remove ingredient">Remove</button>
+        </div>
+      `;
+    }).join('');
+    updateMenuRecipeLockUi(isLocked);
+  }
+
+  function collectMenuRecipeIngredients() {
+    const inventory = getInventory();
+    const ingredientsById = new Map();
+    const rows = document.querySelectorAll('#menuRecipeIngredients .menu-recipe-row');
+    for (const row of rows) {
+      const inventoryId = row.querySelector('.recipe-ingredient-select').value;
+      const quantity = Number(row.querySelector('.recipe-ingredient-quantity').value);
+      const ingredient = inventory.find(item => item.id === inventoryId);
+      if (!ingredient) {
+        showToast('Choose a valid inventory ingredient for every recipe row.');
+        return null;
+      }
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        showToast(`Enter a quantity greater than zero for ${ingredient.name}.`);
+        return null;
+      }
+      ingredientsById.set(inventoryId, (ingredientsById.get(inventoryId) || 0) + quantity);
+    }
+    return Array.from(ingredientsById, ([inventoryId, quantity]) => ({ inventoryId, quantity }));
+  }
+
   function openMenuItemModal(ci = '', si = '', ii = '') {
     const isEdit = ci !== '' && si !== '' && ii !== '';
     document.getElementById('menuModalTitle').textContent = isEdit ? 'Edit Menu Item' : 'Add Menu Item';
@@ -1678,11 +1859,13 @@
       document.getElementById('menuModalPriceInput').value = item.prices ? item.prices.join(' / ') : (item.price || '');
       document.getElementById('menuModalPriceLabel').value = item.priceLabel || '';
       document.getElementById('menuModalDesc').value = item.desc || '';
+      renderMenuRecipeIngredients(Array.isArray(item.recipe) ? item.recipe : [], item.recipeLocked === true);
       populateMenuModalSuggestions(cat.tab);
     } else {
       document.getElementById('menuItemForm').reset();
       const defaultCat = state.menuCategory !== 'All' ? state.menuCategory : (getCurrentMenuData()[0]?.tab || '');
       document.getElementById('menuModalCategory').value = defaultCat;
+      renderMenuRecipeIngredients([], false);
       populateMenuModalSuggestions(defaultCat);
     }
     document.getElementById('menuItemModal').classList.remove('hidden');
@@ -1771,7 +1954,7 @@
         const grid = document.getElementById('posMenuGrid');
         const item = (grid._renderedItems || [])[Number(addBtn.dataset.menuIdx)];
         const opt = item?.options[Number(addBtn.dataset.optIdx)];
-        if (item && opt) addToCart(item.name, opt.label, opt.price);
+        if (item && opt) addToCart(item.name, opt.label, opt.price, item.menuItemId);
         return;
       }
 
@@ -1780,6 +1963,7 @@
         document.getElementById('customItemTitle').textContent = 'Set Item Price';
         document.getElementById('customItemName').value = customPriceBtn.dataset.name;
         document.getElementById('customItemPrice').value = '';
+        document.getElementById('customItemMenuItemId').value = customPriceBtn.dataset.menuItemId || '';
         document.getElementById('customItemModal').classList.remove('hidden');
         document.getElementById('customItemPrice').focus();
       }
@@ -1800,7 +1984,7 @@
       const name = document.getElementById('customItemName').value.trim();
       const price = Number(document.getElementById('customItemPrice').value);
       if (name && price > 0) {
-        addToCart(name, 'Custom', price);
+        addToCart(name, 'Custom', price, document.getElementById('customItemMenuItemId').value);
         document.getElementById('customItemModal').classList.add('hidden');
       }
     });
@@ -1902,13 +2086,22 @@
         membershipNo: document.getElementById('orderMembershipNo').value.trim(),
         guests: Math.max(1, Math.round(Number(document.getElementById('orderGuests')?.value || 1))),
         paymentMethod: state.paymentMethod,
-        items: state.cart.map(i => ({ name: i.name, variant: i.variant, price: i.price, qty: i.qty })),
+        items: state.cart.map(i => ({ menuItemId: i.menuItemId || '', name: i.name, variant: i.variant, price: i.price, qty: i.qty })),
         subtotal: totals.subtotal,
         discountPct: totals.discountPct,
         discountAmount: totals.discountAmount,
         taxAmount: totals.taxAmount,
         total: totals.total
       };
+      const recipeResult = calculateRecipeDeductions(state.cart);
+      if (recipeResult.error) {
+        showToast(recipeResult.error);
+        return;
+      }
+      order.inventoryDeductions = recipeResult.deductions;
+      if (recipeResult.deductions.length) {
+        writeStorage(STORAGE_KEYS.inventory, recipeResult.updatedInventory);
+      }
       orders.unshift(order);
       writeStorage(STORAGE_KEYS.orders, orders);
       state.cart = [];
@@ -1920,8 +2113,11 @@
       document.getElementById('cartDiscountPct').value = '0';
       renderCart();
       renderDailyReport();
+      if (state.role === 'admin') renderInventory();
       if (state.role === 'admin') renderOrders();
-      showToast(`Order ${order.id} saved (${formatMoney(order.total)})`);
+      showToast(recipeResult.missingRecipes.length
+        ? `Order ${order.id} saved; no stock deducted for items without recipes: ${recipeResult.missingRecipes.join(', ')}.`
+        : `Order ${order.id} saved (${formatMoney(order.total)})`);
       showReceipt(order);
     });
 
@@ -2010,7 +2206,13 @@
 
       if (editId) {
         const idx = items.findIndex(i => i.id === editId);
-        if (idx !== -1) items[idx] = payload;
+        if (idx !== -1) {
+          if (items[idx].unit !== payload.unit && getMenuItemsUsingIngredient(editId).length) {
+            showToast('Remove this ingredient from linked recipes before changing its stock unit.');
+            return;
+          }
+          items[idx] = payload;
+        }
       } else {
         items.unshift(payload);
       }
@@ -2041,6 +2243,11 @@
       }
       const delBtn = e.target.closest('.inv-del-btn');
       if (delBtn) {
+        const linkedItems = getMenuItemsUsingIngredient(delBtn.dataset.id);
+        if (linkedItems.length) {
+          showToast(`Cannot delete this ingredient; it is used by ${linkedItems.length} menu recipe${linkedItems.length === 1 ? '' : 's'}.`);
+          return;
+        }
         const items = getInventory().filter(i => i.id !== delBtn.dataset.id);
         writeStorage(STORAGE_KEYS.inventory, items);
         renderInventory();
@@ -2112,6 +2319,42 @@
     document.getElementById('menuModalCategory')?.addEventListener('input', e => {
       populateMenuModalSuggestions(e.target.value.trim());
     });
+    document.getElementById('addMenuRecipeIngredientBtn')?.addEventListener('click', () => {
+      if (document.getElementById('menuRecipeLocked').value === 'true') return;
+      const currentRecipe = Array.from(document.querySelectorAll('#menuRecipeIngredients .menu-recipe-row'), row => ({
+        inventoryId: row.querySelector('.recipe-ingredient-select').value,
+        quantity: row.querySelector('.recipe-ingredient-quantity').value
+      }));
+      currentRecipe.push({ inventoryId: '', quantity: '' });
+      renderMenuRecipeIngredients(currentRecipe);
+    });
+    document.getElementById('toggleMenuRecipeLockBtn')?.addEventListener('click', () => {
+      const isLocked = document.getElementById('menuRecipeLocked').value === 'true';
+      if (isLocked) {
+        if (!window.confirm('Unlock this recipe so it can be edited?')) return;
+        updateMenuRecipeLockUi(false);
+        return;
+      }
+
+      const recipe = collectMenuRecipeIngredients();
+      if (recipe === null) return;
+      if (!recipe.length) {
+        showToast('Add at least one valid ingredient before locking the recipe.');
+        return;
+      }
+      updateMenuRecipeLockUi(true);
+    });
+    document.getElementById('menuRecipeIngredients')?.addEventListener('click', e => {
+      const removeBtn = e.target.closest('.remove-recipe-ingredient');
+      if (!removeBtn || document.getElementById('menuRecipeLocked').value === 'true') return;
+      removeBtn.closest('.menu-recipe-row').remove();
+    });
+    document.getElementById('menuRecipeIngredients')?.addEventListener('change', e => {
+      const select = e.target.closest('.recipe-ingredient-select');
+      if (!select) return;
+      const ingredient = getInventory().find(item => item.id === select.value);
+      select.closest('.menu-recipe-row').querySelector('.recipe-ingredient-unit').textContent = ingredient?.unit || '';
+    });
     document.getElementById('resetMenuBtn')?.addEventListener('click', () => {
       if (state.role !== 'admin' || !window.RihlaMenu) return;
       if (!window.confirm('Reset all menu items and prices back to the original default menu?')) return;
@@ -2130,10 +2373,25 @@
       const rawPriceInput = document.getElementById('menuModalPriceInput').value.trim();
       const priceLabel = document.getElementById('menuModalPriceLabel').value.trim();
       const desc = document.getElementById('menuModalDesc').value.trim();
+      const recipe = collectMenuRecipeIngredients();
 
       if (!catName || !subName || !itemName || !rawPriceInput) return;
+      if (recipe === null) return;
 
-      const newItem = { name: itemName };
+      const nextMenu = JSON.parse(JSON.stringify(getCurrentMenuData()));
+      const editCi = document.getElementById('menuEditCatIdx').value;
+      const editSi = document.getElementById('menuEditSubIdx').value;
+      const editIi = document.getElementById('menuEditItemIdx').value;
+      const isEdit = editCi !== '' && editSi !== '' && editIi !== '';
+      const oldItem = isEdit
+        ? nextMenu[Number(editCi)]?.subCategories?.[Number(editSi)]?.items?.[Number(editIi)]
+        : null;
+      const newItem = {
+        id: oldItem?.id || `menu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: itemName,
+        recipe,
+        recipeLocked: document.getElementById('menuRecipeLocked').value === 'true'
+      };
       const slashParts = rawPriceInput.split('/').map(s => s.trim()).filter(Boolean);
       const isPerPerson = rawPriceInput.toLowerCase().includes('person');
       if (slashParts.length > 1 && !isPerPerson && (priceLabel || slashParts.length >= 2)) {
@@ -2148,12 +2406,6 @@
         if (priceLabel) newItem.priceLabel = priceLabel;
       }
       if (desc) newItem.desc = desc;
-
-      const nextMenu = JSON.parse(JSON.stringify(getCurrentMenuData()));
-      const editCi = document.getElementById('menuEditCatIdx').value;
-      const editSi = document.getElementById('menuEditSubIdx').value;
-      const editIi = document.getElementById('menuEditItemIdx').value;
-      const isEdit = editCi !== '' && editSi !== '' && editIi !== '';
 
       if (isEdit) {
         const oldCat = nextMenu[Number(editCi)];
@@ -2391,6 +2643,10 @@
       };
       reader.readAsText(file);
       e.target.value = '';
+    });
+
+    window.addEventListener('storage', e => {
+      if (e.key === STORAGE_KEYS.inventory) renderInventory();
     });
   }
 

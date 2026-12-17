@@ -485,6 +485,7 @@
                   <th class="py-3.5 px-4">Subcategory</th>
                   <th class="py-3.5 px-4">Price (৳)</th>
                   <th class="py-3.5 px-4">Portion Label</th>
+                  <th class="py-3.5 px-4">Recipe</th>
                   <th class="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -590,12 +591,13 @@
 
   <!-- MODAL: ADD / EDIT MENU ITEM -->
   <div id="menuItemModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
       <h3 id="menuModalTitle" class="font-display text-xl font-semibold text-white mb-4">Add Menu Item</h3>
       <form id="menuItemForm" class="space-y-4">
         <input type="hidden" id="menuEditCatIdx">
         <input type="hidden" id="menuEditSubIdx">
         <input type="hidden" id="menuEditItemIdx">
+        <input type="hidden" id="menuRecipeLocked" value="false">
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label for="menuModalCategory" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Category</label>
@@ -625,6 +627,18 @@
           <label for="menuModalDesc" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Description (Optional)</label>
           <textarea id="menuModalDesc" rows="2" placeholder="Optional dish details or combo contents..." class="w-full px-4 py-2 rounded-xl text-sm resize-none"></textarea>
         </div>
+        <div class="space-y-3 rounded-xl border border-white/10 bg-dark-500/50 p-4">
+          <div class="flex items-center justify-between gap-3">
+            <h4 class="text-xs font-semibold uppercase tracking-widest text-neutral-300">Recipe Ingredients</h4>
+            <div class="flex items-center gap-3">
+              <button type="button" id="toggleMenuRecipeLockBtn" class="text-xs text-gold-400 hover:underline">Lock Recipe</button>
+              <button type="button" id="addMenuRecipeIngredientBtn" class="text-xs text-gold-400 hover:underline">Add ingredient</button>
+            </div>
+          </div>
+          <p id="menuRecipeLockStatus" class="text-[11px] text-neutral-400" aria-live="polite">Unlocked — recipe can be edited.</p>
+          <p class="text-[11px] text-neutral-500">Enter each amount in the ingredient's inventory unit. Amounts apply per item sold and are the same for all price/size options. Items without a recipe remain sellable but do not deduct stock.</p>
+          <div id="menuRecipeIngredients" class="space-y-2"></div>
+        </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" id="cancelMenuItemModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
           <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Dish</button>
@@ -638,6 +652,7 @@
     <div class="w-full max-w-sm rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
       <h3 id="customItemTitle" class="font-display text-xl font-semibold text-white mb-4">Add Custom Item</h3>
       <form id="customItemForm" class="space-y-4">
+        <input type="hidden" id="customItemMenuItemId">
         <div>
           <label for="customItemName" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Item Name</label>
           <input id="customItemName" type="text" required class="w-full px-4 py-2.5 rounded-xl text-sm">
