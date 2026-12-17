@@ -9,7 +9,11 @@
     inventory: 'rihla_pos_inventory_v1',
     orders: 'rihla_pos_orders_v1',
     audit: 'rihla_pos_audit_v1',
-    settings: 'rihla_pos_settings_v1'
+    settings: 'rihla_pos_settings_v1',
+    vendors: 'rihla_pos_vendors_v1',
+    purchaseOrders: 'rihla_pos_purchase_orders_v1',
+    goodsReceivedNotes: 'rihla_pos_goods_received_notes_v1',
+    stockLedger: 'rihla_pos_stock_ledger_v1'
   };
 
   const DEFAULT_ADMIN = { id: 'rihla-admin', pass: 'rihla2026' };
@@ -224,6 +228,9 @@
     if (!Array.isArray(config.salesUsers)) {
       config.salesUsers = [];
     }
+    if (!Array.isArray(config.managerUsers)) {
+      config.managerUsers = [];
+    }
     if (!config.defaultSales2Seeded) {
       if (config.admin.id !== DEFAULT_SALES_2.id
         && !config.salesUsers.some(user => user.id === DEFAULT_SALES_2.id)) {
@@ -260,7 +267,84 @@
     return readStorage(STORAGE_KEYS.audit, []);
   }
 
-  function recordAuditEvent(action, items, order = null) {
+  function getVendors() {
+    const vendors = readStorage(STORAGE_KEYS.vendors, []);
+    return Array.isArray(vendors) ? vendors : [];
+  }
+
+  function getPurchaseOrders() {
+    const orders = readStorage(STORAGE_KEYS.purchaseOrders, []);
+    return Array.isArray(orders) ? orders : [];
+  }
+
+  function getGoodsReceivedNotes() {
+    const notes = readStorage(STORAGE_KEYS.goodsReceivedNotes, []);
+    return Array.isArray(notes) ? notes : [];
+  }
+
+  function getStockLedger() {
+    const storedLedger = readStorage(STORAGE_KEYS.stockLedger, null);
+    if (Array.isArray(storedLedger) && storedLedger.length) return storedLedger;
+
+    const timestamp = new Date().toISOString();
+    const openingEntries = getInventory()
+      .filter(item => Number(item.qty || 0) !== 0)
+      .map(item => {
+        const balanceAfter = Number(item.qty || 0);
+        return {
+          id: createRecordId('ledger'),
+          timestamp,
+          inventoryId: item.id,
+          type: 'OPENING_BALANCE',
+          refNumber: 'LEGACY-STOCK-MIGRATION',
+          qtyChange: balanceAfter,
+          balanceBefore: 0,
+          balanceAfter,
+          performedBy: 'SYSTEM',
+          note: 'Opening balance migrated from inventory before stock ledger tracking.'
+        };
+      });
+
+    if (openingEntries.length || storedLedger === null) {
+      writeStorage(STORAGE_KEYS.stockLedger, openingEntries);
+    }
+    return openingEntries;
+  }
+
+  function createRecordId(prefix) {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function appendStockLedgerEntries(ledger, movements) {
+    const timestamp = new Date().toISOString();
+    const entries = movements
+      .filter(movement => Number.isFinite(Number(movement.qtyChange)) && Number(movement.qtyChange) !== 0)
+      .map(movement => ({
+        id: createRecordId('ledger'),
+        timestamp,
+        inventoryId: movement.inventoryId,
+        type: movement.type,
+        refNumber: movement.refNumber,
+        qtyChange: Number(Number(movement.qtyChange).toFixed(6)),
+        balanceBefore: Number(Number(movement.balanceBefore).toFixed(6)),
+        balanceAfter: Number(Number(movement.balanceAfter).toFixed(6)),
+        performedBy: movement.performedBy || state.staffId || 'unknown',
+        note: movement.note || ''
+      }));
+    return [...ledger, ...entries];
+  }
+
+  function createDocumentNumber(prefix, records, property) {
+    const datePart = getLocalDateKey().replace(/-/g, '');
+    const pattern = new RegExp(`^${prefix}-${datePart}-(\\d+)$`);
+    const highestNumber = records.reduce((highest, record) => {
+      const match = String(record[property] || '').match(pattern);
+      return match ? Math.max(highest, Number(match[1])) : highest;
+    }, 0);
+    return `${prefix}-${datePart}-${String(highestNumber + 1).padStart(3, '0')}`;
+  }
+
+  function recordAuditEvent(action, items, order = null, details = null) {
     const events = getAuditEvents();
     events.unshift({
       id: `ACT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -271,11 +355,18 @@
       orderId: order?.id || '',
       total: order ? Number(order.total || 0) : null,
       items: (items || []).map(item => ({
-        name: item.name || '',
+        name: item.name || item.itemName || '',
         variant: item.variant || '',
-        qty: Number(item.qty || 0),
-        price: Number(item.price || 0)
-      }))
+        qty: Number(item.qty ?? item.acceptedQty ?? item.orderedQty ?? 0),
+        price: Number(item.price ?? item.unitCost ?? 0),
+        ...(item.inventoryId ? { inventoryId: item.inventoryId } : {}),
+        ...(item.unit ? { unit: item.unit } : {}),
+        ...(item.orderedQty !== undefined ? { orderedQty: Number(item.orderedQty || 0) } : {}),
+        ...(item.acceptedQty !== undefined ? { acceptedQty: Number(item.acceptedQty || 0) } : {}),
+        ...(item.rejectedQty !== undefined ? { rejectedQty: Number(item.rejectedQty || 0) } : {}),
+        ...(item.rejectionReason ? { rejectionReason: item.rejectionReason } : {})
+      })),
+      ...(details && typeof details === 'object' ? { details: { ...details } } : {})
     });
     writeStorage(STORAGE_KEYS.audit, events);
   }
@@ -314,13 +405,20 @@
     invSearch: '',
     invCategory: 'All',
     invLowOnly: false,
+    inventorySubtab: 'stock',
+    stockLedgerFilterInventoryId: '',
     ordersSearch: '',
     menuSearch: '',
     menuCategory: 'All',
     dailyReportMode: 'today',
     dailyRangeStart: '',
     dailyRangeEnd: '',
-    pendingManagementAction: null
+    pendingManagementAction: null,
+    editingVendorId: null,
+    editingPurchaseOrderId: null,
+    submittingGrn: false,
+    activeGrnPurchaseOrderId: null,
+    adjustingGrnId: null
   };
 
   // ==========================================
@@ -345,17 +443,39 @@
     if (salesUser) {
       return { staffId: salesUser.id, role: 'sales' };
     }
+    const managerUser = accounts.managerUsers.find(
+      u => u.active !== false && u.id === staffId && u.passHash === passHash
+    );
+    if (managerUser) {
+      return { staffId: managerUser.id, role: 'manager' };
+    }
     return null;
   }
 
   function applyRolePermissions() {
     const isAdmin = state.role === 'admin';
+    const isSales = state.role === 'sales';
+    const isManager = state.role === 'manager';
     document.querySelectorAll('[data-admin-only="true"]').forEach(el => {
       el.classList.toggle('hidden', !isAdmin);
     });
-    const roleLabel = isAdmin ? 'Admin' : 'Sales';
+    document.querySelectorAll('[data-sales-only="true"]').forEach(el => {
+      el.classList.toggle('hidden', !isAdmin && !isSales);
+    });
+    document.querySelectorAll('[data-manager-only="true"]').forEach(el => {
+      el.classList.toggle('hidden', !isManager);
+    });
+    document.querySelectorAll('[data-procurement-access="true"]').forEach(el => {
+      el.classList.toggle('hidden', !isAdmin && !isManager);
+    });
+    document.querySelectorAll('[data-admin-or-sales="true"]').forEach(el => {
+      el.classList.toggle('hidden', isManager);
+    });
+    const roleLabel = isAdmin ? 'Admin' : isManager ? 'Manager' : 'Sales';
     document.getElementById('activeStaffName').textContent = `${state.staffId} (${roleLabel})`;
-    if (!isAdmin) {
+    if (isManager) {
+      switchPortalTab('inventory');
+    } else if (!isAdmin) {
       switchPortalTab('pos');
     }
   }
@@ -665,21 +785,29 @@
     }
 
     const deductions = Array.from(deductionsById, ([inventoryId, quantity]) => ({ inventoryId, quantity }));
+    const stockMovements = [];
     const updatedInventory = inventory.map(item => {
       const quantity = deductionsById.get(item.id);
-      return quantity === undefined
-        ? item
-        : { ...item, qty: Number((Number(item.qty) - quantity).toFixed(6)) };
+      if (quantity === undefined) return item;
+      const balanceBefore = Number(item.qty);
+      const balanceAfter = Number((balanceBefore - quantity).toFixed(6));
+      stockMovements.push({
+        inventoryId: item.id,
+        type: 'SALE_DEDUCTION',
+        qtyChange: -quantity,
+        balanceBefore,
+        balanceAfter
+      });
+      return { ...item, qty: balanceAfter };
     });
-    return { deductions, missingRecipes: Array.from(missingRecipes), updatedInventory };
+    return { deductions, missingRecipes: Array.from(missingRecipes), updatedInventory, stockMovements };
   }
 
-  function restoreOrderInventory(order) {
+  function prepareOrderInventoryRestore(order) {
     const deductions = Array.isArray(order.inventoryDeductions) ? order.inventoryDeductions : [];
-    if (!deductions.length) return [];
-
-    const inventory = getInventory();
+    const inventory = getInventory().map(item => ({ ...item }));
     const missingIngredients = [];
+    const stockMovements = [];
     deductions.forEach(deduction => {
       const item = inventory.find(entry => entry.id === deduction.inventoryId);
       const quantity = Number(deduction.quantity);
@@ -687,11 +815,20 @@
         missingIngredients.push(deduction.inventoryId || 'unknown');
         return;
       }
-      item.qty = Number((Number(item.qty) + quantity).toFixed(6));
+      const balanceBefore = Number(item.qty);
+      const balanceAfter = Number((balanceBefore + quantity).toFixed(6));
+      item.qty = balanceAfter;
+      stockMovements.push({
+        inventoryId: item.id,
+        type: 'ORDER_VOID_RESTORE',
+        refNumber: order.id,
+        qtyChange: quantity,
+        balanceBefore,
+        balanceAfter,
+        note: `Recipe ingredients restored for voided order ${order.id}.`
+      });
     });
-    writeStorage(STORAGE_KEYS.inventory, inventory);
-    if (state.role === 'admin') renderInventory();
-    return missingIngredients;
+    return { inventory, missingIngredients, stockMovements };
   }
 
   function voidOrder(orderId) {
@@ -705,14 +842,30 @@
       showToast('You can only void your own orders.');
       return;
     }
-    const missingIngredients = restoreOrderInventory(order);
-    recordAuditEvent('order-voided', order.items || [], order);
-    writeStorage(STORAGE_KEYS.orders, orders.filter(item => item.id !== orderId));
+    const restore = prepareOrderInventoryRestore(order);
+    const ledger = appendStockLedgerEntries(getStockLedger(), restore.stockMovements);
+    const updates = {
+      [STORAGE_KEYS.orders]: orders.filter(item => item.id !== orderId)
+    };
+    if (restore.stockMovements.length) {
+      updates[STORAGE_KEYS.inventory] = restore.inventory;
+      updates[STORAGE_KEYS.stockLedger] = ledger;
+    }
+    const saved = commitStorageUpdates(updates, {
+      action: 'order-voided',
+      items: order.items || [],
+      order
+    }, 'The void and stock restoration could not be saved.');
+    if (!saved) return;
     renderDailyReport();
-    if (state.role === 'admin') renderOrders();
+    if (state.role === 'admin') {
+      renderOrders();
+      renderInventory();
+      renderStockLedger();
+    }
     const hadInventoryDeductions = Array.isArray(order.inventoryDeductions) && order.inventoryDeductions.length > 0;
-    showToast(missingIngredients.length
-      ? `Order ${orderId} voided; could not restock missing ingredients: ${missingIngredients.join(', ')}.`
+    showToast(restore.missingIngredients.length
+      ? `Order ${orderId} voided; could not restock missing ingredients: ${restore.missingIngredients.join(', ')}.`
       : hadInventoryDeductions
         ? `Order ${orderId} voided and recipe ingredients restocked.`
         : `Order ${orderId} voided.`);
@@ -729,6 +882,10 @@
     }
     if (action.type === 'void-order') {
       voidOrder(action.orderId);
+      return;
+    }
+    if (action.type === 'submit-grn') {
+      submitGoodsReceivedNote(action.payload, true);
       return;
     }
     showToast('The requested action could not be completed.');
@@ -750,7 +907,9 @@
       ? `Enter the management password to void order ${action.orderId}.`
       : action.type === 'clear-cart'
         ? 'Enter the management password to clear all items from the current order.'
-        : 'Enter the management password to remove this item from the current order.';
+        : action.type === 'submit-grn'
+          ? `Enter the management password to submit ${action.payload.poId ? 'this goods received note' : 'this direct purchase GRN'} and update inventory.`
+          : 'Enter the management password to remove this item from the current order.';
     document.getElementById('managementApprovalPassword').value = '';
     document.getElementById('managementApprovalError').classList.add('hidden');
     document.getElementById('managementApprovalModal').classList.remove('hidden');
@@ -761,7 +920,8 @@
   // INVENTORY (ADMIN ONLY)
   // ==========================================
   function getStockStatus(item) {
-    if (item.qty <= 0) return { label: 'Out of Stock', cls: 'bg-red-500/15 text-red-300 border-red-500/30' };
+    if (Number(item.qty) < 0) return { label: 'Negative Stock', cls: 'bg-red-500/20 text-red-200 border-red-500/50' };
+    if (Number(item.qty) === 0) return { label: 'Out of Stock', cls: 'bg-red-500/15 text-red-300 border-red-500/30' };
     if (item.qty <= item.min) return { label: 'Low Stock', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' };
     return { label: 'In Stock', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' };
   }
@@ -770,13 +930,15 @@
     if (state.role !== 'admin') return;
     const items = getInventory();
     const lowCount = items.filter(i => i.qty > 0 && i.qty <= i.min).length;
-    const outCount = items.filter(i => i.qty <= 0).length;
-    const alertTotal = lowCount + outCount;
+    const outCount = items.filter(i => Number(i.qty) === 0).length;
+    const negativeCount = items.filter(i => Number(i.qty) < 0).length;
+    const alertTotal = lowCount + outCount + negativeCount;
     const stockValue = items.reduce((sum, i) => sum + (Number(i.qty) * Number(i.cost || 0)), 0);
 
     document.getElementById('invStatTotal').textContent = String(items.length);
     document.getElementById('invStatLow').textContent = String(lowCount);
     document.getElementById('invStatOut').textContent = String(outCount);
+    document.getElementById('invStatNegative').textContent = String(negativeCount);
     document.getElementById('invStatValue').textContent = formatMoney(stockValue);
 
     const badge = document.getElementById('lowStockBadge');
@@ -803,27 +965,64 @@
 
     tbody.innerHTML = filtered.map(item => {
       const status = getStockStatus(item);
+      const quantity = Number(item.qty || 0);
+      const stockDisplay = quantity < 0
+        ? `<span class="inline-flex rounded-lg border border-red-500/50 bg-red-500/15 px-2.5 py-1 font-bold text-red-200">NEGATIVE STOCK: ${quantity} ${escapeHtml(item.unit)}</span>`
+        : `<span class="font-semibold ${quantity <= item.min ? 'text-amber-300' : 'text-white'}">${quantity} ${escapeHtml(item.unit)}</span>`;
       return `
         <tr class="hover:bg-white/[0.02]">
           <td class="py-3.5 px-4 font-medium text-white">${escapeHtml(item.name)}</td>
           <td class="py-3.5 px-4 text-neutral-400 text-xs">${escapeHtml(item.category)}</td>
-          <td class="py-3.5 px-4">
-            <div class="inline-flex items-center gap-2">
-              <button type="button" class="inv-step-btn w-6 h-6 rounded-md border border-white/10 text-xs text-neutral-300 hover:border-gold-500/40" data-id="${escapeHtml(item.id)}" data-delta="-1">-</button>
-              <span class="font-semibold text-white min-w-[58px] text-center">${item.qty} ${escapeHtml(item.unit)}</span>
-              <button type="button" class="inv-step-btn w-6 h-6 rounded-md border border-white/10 text-xs text-neutral-300 hover:border-gold-500/40" data-id="${escapeHtml(item.id)}" data-delta="1">+</button>
-            </div>
-          </td>
-          <td class="py-3.5 px-4 text-neutral-400 text-xs">${item.min} ${escapeHtml(item.unit)}</td>
-          <td class="py-3.5 px-4 text-neutral-300 text-xs">${formatMoney(item.cost)}</td>
+          <td class="py-3.5 px-4">${stockDisplay}</td>
+          <td class="py-3.5 px-4 text-neutral-400 text-xs">${Number(item.min || 0)} ${escapeHtml(item.unit)}</td>
+          <td class="py-3.5 px-4 text-neutral-300 text-xs">${formatMoney(Number(item.lastUnitCost ?? item.cost ?? 0))}<span class="block text-[10px] text-neutral-500">Avg: ${formatMoney(Number(item.cost || 0))}</span></td>
           <td class="py-3.5 px-4"><span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] border ${status.cls}">${status.label}</span></td>
           <td class="py-3.5 px-4 text-right whitespace-nowrap">
-            <button type="button" class="inv-edit-btn text-xs text-gold-400 hover:underline mr-3" data-id="${escapeHtml(item.id)}">Edit</button>
+            <button type="button" class="inv-view-ledger-btn text-xs text-blue-300 hover:underline mr-2" data-id="${escapeHtml(item.id)}">View Ledger</button>
+            <button type="button" class="inv-adjust-stock-btn text-xs text-amber-300 hover:underline mr-2" data-id="${escapeHtml(item.id)}">Adjust Stock</button>
+            <button type="button" class="inv-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(item.id)}">Edit</button>
             <button type="button" class="inv-del-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(item.id)}">Delete</button>
           </td>
         </tr>
       `;
     }).join('');
+  }
+
+  function renderStockLedger() {
+    if (state.role !== 'admin') return;
+    const items = getInventory();
+    const filter = document.getElementById('stockLedgerItemFilter');
+    const selectedFilter = state.stockLedgerFilterInventoryId;
+    filter.innerHTML = `<option value="">All items</option>${items.map(item =>
+      `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`
+    ).join('')}`;
+    filter.value = items.some(item => item.id === selectedFilter) ? selectedFilter : '';
+    state.stockLedgerFilterInventoryId = filter.value;
+
+    const inventoryById = new Map(items.map(item => [item.id, item]));
+    const ledger = getStockLedger()
+      .filter(entry => !filter.value || entry.inventoryId === filter.value)
+      .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
+    const tbody = document.getElementById('stockLedgerTableBody');
+    tbody.innerHTML = ledger.length ? ledger.map(entry => {
+      const item = inventoryById.get(entry.inventoryId);
+      const unit = item?.unit || '';
+      const negative = Number(entry.balanceAfter) < 0;
+      const change = Number(entry.qtyChange || 0);
+      return `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="py-3 px-4 text-xs text-neutral-400 whitespace-nowrap">${entry.timestamp ? escapeHtml(new Date(entry.timestamp).toLocaleString()) : '—'}</td>
+          <td class="py-3 px-4 text-xs text-white">${escapeHtml(item?.name || entry.inventoryId)}<span class="block text-[10px] text-neutral-500">${escapeHtml(unit)}</span></td>
+          <td class="py-3 px-4 text-[10px] font-semibold text-neutral-300">${escapeHtml(entry.type || '')}</td>
+          <td class="py-3 px-4 text-xs text-blue-300">${escapeHtml(entry.refNumber || '—')}</td>
+          <td class="py-3 px-4 text-xs ${change < 0 ? 'text-red-300' : 'text-emerald-300'}">${change > 0 ? '+' : ''}${change} ${escapeHtml(unit)}</td>
+          <td class="py-3 px-4 text-xs text-neutral-300">${Number(entry.balanceBefore || 0)} ${escapeHtml(unit)}</td>
+          <td class="py-3 px-4 text-xs ${negative ? 'font-bold text-red-200' : 'text-neutral-300'}">${Number(entry.balanceAfter || 0)} ${escapeHtml(unit)}${negative ? '<span class="block text-[9px] uppercase tracking-wider">Negative balance</span>' : ''}</td>
+          <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(entry.performedBy || '—')}</td>
+          <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(entry.note || '—')}</td>
+        </tr>
+      `;
+    }).join('') : `<tr><td colspan="9" class="py-8 text-center text-neutral-500 text-sm">No stock movements found.</td></tr>`;
   }
 
   function openInventoryModal(item = null) {
@@ -850,6 +1049,934 @@
       });
     });
     return linkedItems;
+  }
+
+  function getVendorName(vendorId) {
+    return getVendors().find(vendor => vendor.id === vendorId)?.name || 'Unknown vendor';
+  }
+
+  function populateVendorSelect(select, selectedId = '') {
+    const vendors = getVendors();
+    select.innerHTML = `<option value="">Select vendor</option>${vendors.map(vendor =>
+      `<option value="${escapeHtml(vendor.id)}">${escapeHtml(vendor.name)}</option>`
+    ).join('')}`;
+    if (selectedId && vendors.some(vendor => vendor.id === selectedId)) select.value = selectedId;
+  }
+
+  function renderVendors() {
+    if (state.role !== 'admin') return;
+    const tbody = document.getElementById('vendorsTableBody');
+    const vendors = getVendors();
+    tbody.innerHTML = vendors.length ? vendors.map(vendor => `
+      <tr class="hover:bg-white/[0.02]">
+        <td class="py-3 px-4 font-medium text-white">${escapeHtml(vendor.name || '')}</td>
+        <td class="py-3 px-4 text-xs text-neutral-300">${escapeHtml(vendor.contact || '—')}</td>
+        <td class="py-3 px-4 text-xs text-neutral-300">${escapeHtml(vendor.phone || '—')}</td>
+        <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(vendor.category || '—')}</td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <button type="button" class="vendor-edit-btn text-xs text-gold-400 hover:underline mr-3" data-id="${escapeHtml(vendor.id)}">Edit</button>
+          <button type="button" class="vendor-delete-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(vendor.id)}">Delete</button>
+        </td>
+      </tr>
+    `).join('') : `<tr><td colspan="5" class="py-8 text-center text-neutral-500 text-sm">No vendors yet. Add a vendor before creating a purchase order or GRN.</td></tr>`;
+  }
+
+  function openVendorModal(vendor = null) {
+    if (state.role !== 'admin') return;
+    state.editingVendorId = vendor?.id || null;
+    document.getElementById('vendorForm').reset();
+    document.getElementById('vendorEditId').value = vendor?.id || '';
+    document.getElementById('vendorName').value = vendor?.name || '';
+    document.getElementById('vendorContact').value = vendor?.contact || '';
+    document.getElementById('vendorPhone').value = vendor?.phone || '';
+    document.getElementById('vendorCategory').value = vendor?.category || '';
+    document.getElementById('vendorNotes').value = vendor?.notes || '';
+    document.getElementById('vendorModalTitle').textContent = vendor ? 'Edit Vendor' : 'Add Vendor';
+    document.getElementById('vendorModal').classList.remove('hidden');
+    document.getElementById('vendorName').focus();
+  }
+
+  function saveVendor() {
+    if (state.role !== 'admin') return;
+    const name = document.getElementById('vendorName').value.trim();
+    if (!name) {
+      showToast('Enter a vendor name.');
+      return;
+    }
+    const vendors = getVendors();
+    const editId = document.getElementById('vendorEditId').value;
+    const vendor = {
+      id: editId || createRecordId('vendor'),
+      name,
+      contact: document.getElementById('vendorContact').value.trim(),
+      phone: document.getElementById('vendorPhone').value.trim(),
+      category: document.getElementById('vendorCategory').value.trim(),
+      notes: document.getElementById('vendorNotes').value.trim()
+    };
+    const existingIndex = vendors.findIndex(item => item.id === editId);
+    if (existingIndex >= 0) vendors[existingIndex] = vendor;
+    else vendors.unshift(vendor);
+    writeStorage(STORAGE_KEYS.vendors, vendors);
+    document.getElementById('vendorModal').classList.add('hidden');
+    renderVendors();
+    showToast(editId ? 'Vendor updated.' : 'Vendor added.');
+  }
+
+  function vendorIsReferenced(vendorId) {
+    return getPurchaseOrders().some(order => order.vendorId === vendorId)
+      || getGoodsReceivedNotes().some(note => note.vendorId === vendorId);
+  }
+
+  function renderPurchaseOrderItems(items = []) {
+    const inventory = getInventory();
+    const container = document.getElementById('purchaseOrderItems');
+    const rows = items.length ? items : [{ inventoryId: '', orderedQty: '', unitCost: '' }];
+    container.innerHTML = rows.map(item => {
+      const selectedItem = inventory.find(entry => entry.id === item.inventoryId);
+      return `
+        <div class="purchase-order-item-row grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_5rem_auto] items-center gap-2 rounded-xl border border-white/5 bg-dark-500/60 p-2">
+          <select class="po-item-inventory px-3 py-2 rounded-lg text-xs [color-scheme:dark]" aria-label="Inventory item">
+            <option value="">Select stock item</option>
+            ${inventory.map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === item.inventoryId ? 'selected' : ''}>${escapeHtml(entry.name)}</option>`).join('')}
+          </select>
+          <input class="po-item-qty px-2.5 py-2 rounded-lg text-xs" type="number" min="0.0001" step="any" value="${escapeHtml(item.orderedQty ?? '')}" placeholder="Qty" aria-label="Ordered quantity">
+          <input class="po-item-cost px-2.5 py-2 rounded-lg text-xs" type="number" min="0" step="any" value="${escapeHtml(item.unitCost ?? (selectedItem?.lastUnitCost ?? selectedItem?.cost ?? ''))}" placeholder="Cost" aria-label="Unit cost">
+          <span class="po-item-unit text-[11px] text-neutral-400">${escapeHtml(selectedItem?.unit || 'Unit')}</span>
+          <button type="button" class="po-item-remove text-xs text-red-400 hover:underline" aria-label="Remove item">Remove</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openPurchaseOrderModal(prefilledItems = [], purchaseOrder = null) {
+    if (!['admin', 'manager'].includes(state.role)) return;
+    if (!getVendors().length) {
+      showToast('Add a vendor before creating a purchase order.');
+      if (state.role === 'admin') switchInventorySubtab('vendors');
+      return;
+    }
+    if (purchaseOrder && (
+      purchaseOrder.status !== 'draft'
+      || (state.role === 'manager' && purchaseOrder.createdBy !== state.staffId)
+    )) {
+      showToast('Only your own draft purchase orders can be edited.');
+      return;
+    }
+    const form = document.getElementById('purchaseOrderForm');
+    form.reset();
+    state.editingPurchaseOrderId = purchaseOrder?.id || null;
+    document.getElementById('purchaseOrderEditId').value = purchaseOrder?.id || '';
+    populateVendorSelect(document.getElementById('purchaseOrderVendor'), purchaseOrder?.vendorId || '');
+    document.getElementById('purchaseOrderExpectedDate').value = purchaseOrder?.expectedDate || '';
+    document.getElementById('purchaseOrderNotes').value = purchaseOrder?.notes || '';
+    document.getElementById('purchaseOrderModalTitle').textContent = purchaseOrder ? `Edit ${purchaseOrder.poNumber}` : 'Create Purchase Order';
+    document.getElementById('purchaseOrderFormHint').textContent = state.role === 'manager'
+      ? 'Submit this PO for Admin approval. Do not purchase until its status is Issued / Approved.'
+      : purchaseOrder
+        ? 'Draft POs can be changed. Issuing the PO records the admin approver.'
+        : 'Save as a draft or issue now to approve and send this order.';
+    renderPurchaseOrderItems(purchaseOrder?.items || prefilledItems);
+    document.getElementById('purchaseOrderModal').classList.remove('hidden');
+  }
+
+  function collectPurchaseOrderItems(existingOrder = null) {
+    const inventory = getInventory();
+    const seenInventoryIds = new Set();
+    const rows = Array.from(document.querySelectorAll('#purchaseOrderItems .purchase-order-item-row'));
+    const items = [];
+    for (const row of rows) {
+      const inventoryId = row.querySelector('.po-item-inventory').value;
+      const orderedQty = Number(row.querySelector('.po-item-qty').value);
+      const unitCostValue = row.querySelector('.po-item-cost').value;
+      const unitCost = Number(unitCostValue);
+      if (!inventoryId && !row.querySelector('.po-item-qty').value && !unitCostValue) continue;
+      const inventoryItem = inventory.find(item => item.id === inventoryId);
+      if (!inventoryItem) {
+        showToast('Choose a valid inventory item for every purchase order line.');
+        return null;
+      }
+      if (seenInventoryIds.has(inventoryId)) {
+        showToast('Each inventory item can appear only once in a purchase order.');
+        return null;
+      }
+      if (!Number.isFinite(orderedQty) || orderedQty <= 0 || !unitCostValue.trim() || !Number.isFinite(unitCost) || unitCost < 0) {
+        showToast('Enter a positive quantity and a valid non-negative unit cost for each PO item.');
+        return null;
+      }
+      seenInventoryIds.add(inventoryId);
+      const previousLine = existingOrder?.items?.find(item => item.inventoryId === inventoryId);
+      items.push({
+        inventoryId,
+        itemName: inventoryItem.name,
+        unit: inventoryItem.unit,
+        orderedQty,
+        unitCost,
+        receivedQty: Number(previousLine?.receivedQty || 0)
+      });
+    }
+    if (!items.length) {
+      showToast('Add at least one item to the purchase order.');
+      return null;
+    }
+    return items;
+  }
+
+  function savePurchaseOrder(mode) {
+    if (!['admin', 'manager'].includes(state.role)) return;
+    const vendorId = document.getElementById('purchaseOrderVendor').value;
+    if (!getVendors().some(vendor => vendor.id === vendorId)) {
+      showToast('Select a valid vendor for this purchase order.');
+      return;
+    }
+    const purchaseOrders = getPurchaseOrders();
+    const editId = document.getElementById('purchaseOrderEditId').value;
+    const existingOrder = purchaseOrders.find(order => order.id === editId);
+    if (editId && (
+      !existingOrder
+      || existingOrder.status !== 'draft'
+      || (state.role === 'manager' && existingOrder.createdBy !== state.staffId)
+    )) {
+      showToast('Only your own draft purchase orders can be edited.');
+      return;
+    }
+    const items = collectPurchaseOrderItems(existingOrder);
+    if (!items) return;
+
+    const now = new Date().toISOString();
+    const issueNow = state.role === 'admin' && mode === 'issue';
+    const submitForApproval = state.role === 'manager' && mode === 'submit';
+    const order = {
+      id: existingOrder?.id || createRecordId('po'),
+      poNumber: existingOrder?.poNumber || createDocumentNumber('PO', purchaseOrders, 'poNumber'),
+      vendorId,
+      status: issueNow ? 'issued' : submitForApproval ? 'pending_approval' : 'draft',
+      items,
+      expectedDate: document.getElementById('purchaseOrderExpectedDate').value,
+      createdBy: existingOrder?.createdBy || state.staffId,
+      createdAt: existingOrder?.createdAt || now,
+      approvedBy: issueNow ? state.staffId : (existingOrder?.approvedBy || ''),
+      approvedAt: issueNow ? now : (existingOrder?.approvedAt || ''),
+      ...(submitForApproval ? { submittedBy: state.staffId, submittedAt: now } : {}),
+      notes: document.getElementById('purchaseOrderNotes').value.trim()
+    };
+    const existingIndex = purchaseOrders.findIndex(item => item.id === order.id);
+    if (existingIndex >= 0) purchaseOrders[existingIndex] = order;
+    else purchaseOrders.unshift(order);
+    const auditEvent = issueNow || submitForApproval ? {
+      action: issueNow ? 'po-approved' : 'po-submitted-for-approval',
+      items: items.map(item => ({
+        name: item.itemName,
+        unit: item.unit,
+        qty: item.orderedQty,
+        price: item.unitCost
+      })),
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(vendorId),
+        notes: order.notes
+      }
+    } : null;
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: purchaseOrders }, auditEvent, 'The purchase order could not be saved.')) return;
+    document.getElementById('purchaseOrderModal').classList.add('hidden');
+    renderPurchaseOrders();
+    showToast(issueNow
+      ? `${order.poNumber} issued and approved.`
+      : submitForApproval
+        ? `${order.poNumber} submitted for Admin approval.`
+        : `${order.poNumber} saved as draft.`);
+  }
+
+  function issuePurchaseOrder(orderId) {
+    if (state.role !== 'admin') return;
+    const orders = getPurchaseOrders();
+    const order = orders.find(item => item.id === orderId);
+    if (!order || !['draft', 'pending_approval'].includes(order.status)) {
+      showToast('Only a draft or pending purchase order can be approved.');
+      return;
+    }
+    order.status = 'issued';
+    order.approvedBy = state.staffId;
+    order.approvedAt = new Date().toISOString();
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
+      action: 'po-approved',
+      items: order.items || [],
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(order.vendorId),
+        notes: order.notes || ''
+      }
+    }, 'The PO approval could not be recorded.')) return;
+    renderPurchaseOrders();
+    showToast(`${order.poNumber} issued and approved.`);
+  }
+
+  function submitPurchaseOrderForApproval(orderId) {
+    if (state.role !== 'manager') return;
+    const orders = getPurchaseOrders();
+    const order = orders.find(item => item.id === orderId);
+    if (!order || order.createdBy !== state.staffId || order.status !== 'draft') {
+      showToast('Only your own draft purchase orders can be submitted.');
+      return;
+    }
+    order.status = 'pending_approval';
+    order.submittedBy = state.staffId;
+    order.submittedAt = new Date().toISOString();
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
+      action: 'po-submitted-for-approval',
+      items: order.items || [],
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(order.vendorId),
+        notes: order.notes || ''
+      }
+    }, 'The PO submission could not be recorded.')) return;
+    renderPurchaseOrders();
+    showToast(`${order.poNumber} submitted for Admin approval.`);
+  }
+
+  function rejectPurchaseOrder(orderId) {
+    if (state.role !== 'admin') return;
+    const orders = getPurchaseOrders();
+    const order = orders.find(item => item.id === orderId);
+    if (!order || order.status !== 'pending_approval') {
+      showToast('Only a pending purchase order can be rejected.');
+      return;
+    }
+    if (!window.confirm(`Reject ${order.poNumber}? The manager will need to submit a new PO.`)) return;
+    order.status = 'rejected';
+    order.rejectedBy = state.staffId;
+    order.rejectedAt = new Date().toISOString();
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
+      action: 'po-rejected',
+      items: order.items || [],
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(order.vendorId),
+        notes: order.notes || ''
+      }
+    }, 'The PO rejection could not be recorded.')) return;
+    renderPurchaseOrders();
+    showToast(`${order.poNumber} rejected.`);
+  }
+
+  function cancelPurchaseOrder(orderId) {
+    if (state.role !== 'admin') return;
+    const orders = getPurchaseOrders();
+    const order = orders.find(item => item.id === orderId);
+    if (!order || !['draft', 'pending_approval', 'issued', 'partially_received'].includes(order.status)) {
+      showToast('This purchase order cannot be cancelled.');
+      return;
+    }
+    if (!window.confirm(`Cancel ${order.poNumber}? Goods already received will remain in stock.`)) return;
+    order.status = 'cancelled';
+    order.cancelledBy = state.staffId;
+    order.cancelledAt = new Date().toISOString();
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
+      action: 'po-cancelled',
+      items: order.items || [],
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(order.vendorId),
+        notes: order.notes || ''
+      }
+    }, 'The PO cancellation could not be recorded.')) return;
+    renderPurchaseOrders();
+    showToast(`${order.poNumber} cancelled.`);
+  }
+
+  function renderPurchaseOrders() {
+    if (!['admin', 'manager'].includes(state.role)) return;
+    const tbody = document.getElementById('purchaseOrdersTableBody');
+    const statusFilter = document.getElementById('poStatusFilter').value;
+    const orders = getPurchaseOrders()
+      .filter(order => statusFilter === 'all' || order.status === statusFilter)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const statusLabels = {
+      draft: 'Draft',
+      pending_approval: 'Pending Admin Approval',
+      issued: 'Issued / Approved',
+      partially_received: 'Partially Received',
+      received: 'Received',
+      rejected: 'Rejected',
+      cancelled: 'Cancelled'
+    };
+    const statusClasses = {
+      draft: 'text-neutral-300 border-white/15',
+      pending_approval: 'text-amber-300 border-amber-500/30',
+      issued: 'text-blue-300 border-blue-500/30',
+      partially_received: 'text-amber-300 border-amber-500/30',
+      received: 'text-emerald-300 border-emerald-500/30',
+      rejected: 'text-red-300 border-red-500/30',
+      cancelled: 'text-red-300 border-red-500/30'
+    };
+    tbody.innerHTML = orders.length ? orders.map(order => {
+      const value = (order.items || []).reduce((sum, item) => sum + Number(item.orderedQty || 0) * Number(item.unitCost || 0), 0);
+      let actions = '—';
+      if (order.status === 'draft') {
+        actions = state.role === 'admin'
+          ? `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-issue-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Issue</button><button type="button" class="po-cancel-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Cancel</button>`
+          : `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-submit-btn text-xs text-emerald-300 hover:underline" data-id="${escapeHtml(order.id)}">Submit for Approval</button>`;
+      } else if (order.status === 'pending_approval' && state.role === 'admin') {
+        actions = `<button type="button" class="po-issue-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Approve</button><button type="button" class="po-reject-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Reject</button>`;
+      } else if (['issued', 'partially_received'].includes(order.status)) {
+        actions = `<button type="button" class="po-receive-btn text-xs text-gold-400 hover:underline${state.role === 'admin' ? ' mr-2' : ''}" data-id="${escapeHtml(order.id)}">Receive Goods</button>${state.role === 'admin' ? `<button type="button" class="po-cancel-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Cancel</button>` : ''}`;
+      }
+      return `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="py-3 px-4 font-semibold text-gold-400">${escapeHtml(order.poNumber || '')}<span class="block text-[11px] text-neutral-500">${(order.items || []).length} items</span></td>
+          <td class="py-3 px-4 text-xs text-white">${escapeHtml(getVendorName(order.vendorId))}</td>
+          <td class="py-3 px-4 text-xs text-neutral-400">${order.createdAt ? escapeHtml(new Date(order.createdAt).toLocaleDateString()) : '—'}</td>
+          <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(order.expectedDate || '—')}</td>
+          <td class="py-3 px-4"><span class="px-2 py-1 rounded-full border text-[10px] ${statusClasses[order.status] || 'text-neutral-300 border-white/15'}">${escapeHtml(statusLabels[order.status] || order.status)}</span></td>
+          <td class="py-3 px-4 text-xs text-white">${formatMoney(value)}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap">${actions}</td>
+        </tr>
+      `;
+    }).join('') : `<tr><td colspan="7" class="py-8 text-center text-neutral-500 text-sm">No purchase orders match this filter.</td></tr>`;
+  }
+
+  function getGrnVariance(referenceCost, unitCost) {
+    const reference = Number(referenceCost);
+    const actual = Number(unitCost);
+    if (!Number.isFinite(reference) || reference < 0 || !Number.isFinite(actual)) return null;
+    return {
+      referenceUnitCost: reference,
+      priceVariance: actual - reference,
+      variancePercent: reference === 0 ? null : ((actual - reference) / reference) * 100
+    };
+  }
+
+  function updateGrnVariance(row) {
+    const input = row.querySelector('.grn-unit-cost');
+    const message = row.querySelector('.grn-price-variance');
+    if (!input.value.trim()) {
+      input.classList.remove('border-amber-400', 'border-emerald-500');
+      message.textContent = 'Enter a unit cost to compare';
+      message.className = 'grn-price-variance text-[11px] text-neutral-500';
+      return;
+    }
+    const variance = row.dataset.referenceCost === ''
+      ? null
+      : getGrnVariance(row.dataset.referenceCost, input.value);
+    input.classList.remove('border-amber-400', 'border-emerald-500');
+    if (!variance) {
+      message.textContent = 'No previous price for comparison';
+      message.className = 'grn-price-variance text-[11px] text-neutral-500';
+      return;
+    }
+    if (Math.abs(variance.priceVariance) < 0.0001) {
+      input.classList.add('border-emerald-500');
+      message.textContent = `Matches reference ${formatMoney(variance.referenceUnitCost)}`;
+      message.className = 'grn-price-variance text-[11px] text-emerald-300';
+      return;
+    }
+    input.classList.add('border-amber-400');
+    const sign = variance.priceVariance > 0 ? '+' : '';
+    const percent = variance.variancePercent === null ? '' : ` (${sign}${variance.variancePercent.toFixed(1)}%)`;
+    message.textContent = `Price variance ${sign}${formatMoney(variance.priceVariance)}${percent} vs ${formatMoney(variance.referenceUnitCost)}`;
+    message.className = 'grn-price-variance text-[11px] text-amber-300';
+  }
+
+  function renderPurchaseOrderGrnItems(purchaseOrder) {
+    const inventory = getInventory();
+    const rows = (purchaseOrder.items || []).filter(item =>
+      Number(item.orderedQty) - Number(item.receivedQty || 0) > 0
+    );
+    document.getElementById('goodsReceivedItems').innerHTML = rows.map(item => {
+      const outstanding = Math.max(0, Number(item.orderedQty) - Number(item.receivedQty || 0));
+      const referenceCost = Number(item.unitCost || 0);
+      return `
+        <div class="grn-item-row rounded-xl border border-white/10 bg-dark-500/60 p-3 space-y-2" data-kind="po" data-inventory-id="${escapeHtml(item.inventoryId)}" data-unit="${escapeHtml(item.unit || '')}" data-ordered-qty="${Number(item.orderedQty)}" data-outstanding="${outstanding}" data-reference-cost="${referenceCost}">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div><p class="text-sm font-medium text-white">${escapeHtml(item.itemName || inventory.find(stock => stock.id === item.inventoryId)?.name || 'Unknown item')}</p>
+            <p class="text-[11px] text-neutral-500">PO ordered: ${Number(item.orderedQty)} ${escapeHtml(item.unit || '')} · Previously accepted: ${Number(item.receivedQty || 0)} · Remaining: ${outstanding}</p></div>
+            <span class="text-[11px] text-neutral-400">Expected cost: ${formatMoney(referenceCost)} / ${escapeHtml(item.unit || 'unit')}</span>
+          </div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <label class="text-[10px] uppercase tracking-wider text-neutral-500">Accepted
+              <input class="grn-accepted mt-1 w-full px-2.5 py-2 rounded-lg text-xs" type="number" min="0" max="${outstanding}" step="any" value="0">
+            </label>
+            <label class="text-[10px] uppercase tracking-wider text-neutral-500">Rejected
+              <input class="grn-rejected mt-1 w-full px-2.5 py-2 rounded-lg text-xs" type="number" min="0" max="${outstanding}" step="any" value="0">
+            </label>
+            <label class="text-[10px] uppercase tracking-wider text-neutral-500">Unit Cost (৳)
+              <input class="grn-unit-cost mt-1 w-full px-2.5 py-2 rounded-lg text-xs" type="number" min="0" step="any" value="${referenceCost}">
+            </label>
+            <label class="text-[10px] uppercase tracking-wider text-neutral-500">Rejection Note
+              <input class="grn-rejection-reason mt-1 w-full px-2.5 py-2 rounded-lg text-xs" type="text" placeholder="Required if rejected">
+            </label>
+          </div>
+          <p class="grn-price-variance text-[11px] text-neutral-500"></p>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderDirectGrnItemRow(item = {}) {
+    const inventory = getInventory();
+    const selectedItem = inventory.find(entry => entry.id === item.inventoryId);
+    const referenceCost = Number(item.referenceUnitCost ?? selectedItem?.lastUnitCost ?? selectedItem?.cost ?? 0);
+    return `
+      <div class="grn-item-row rounded-xl border border-white/10 bg-dark-500/60 p-3 space-y-2" data-kind="direct" data-unit="${escapeHtml(selectedItem?.unit || '')}" data-reference-cost="${selectedItem ? referenceCost : ''}">
+        <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1.3fr)_6rem_6rem_6rem] gap-2">
+          <label class="text-[10px] uppercase tracking-wider text-neutral-500">Inventory Item
+            <select class="grn-inventory-select mt-1 w-full px-3 py-2 rounded-lg text-xs [color-scheme:dark]">
+              <option value="">Select item</option>
+              ${inventory.map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === item.inventoryId ? 'selected' : ''}>${escapeHtml(entry.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="text-[10px] uppercase tracking-wider text-neutral-500">Delivered
+            <input class="grn-ordered mt-1 w-full px-2 py-2 rounded-lg text-xs" type="number" min="0" step="any" value="${escapeHtml(item.orderedQty ?? '')}">
+          </label>
+          <label class="text-[10px] uppercase tracking-wider text-neutral-500">Accepted
+            <input class="grn-accepted mt-1 w-full px-2 py-2 rounded-lg text-xs" type="number" min="0" step="any" value="${escapeHtml(item.acceptedQty ?? 0)}">
+          </label>
+          <label class="text-[10px] uppercase tracking-wider text-neutral-500">Rejected
+            <input class="grn-rejected mt-1 w-full px-2 py-2 rounded-lg text-xs" type="number" min="0" step="any" value="${escapeHtml(item.rejectedQty ?? 0)}">
+          </label>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-end">
+          <label class="text-[10px] uppercase tracking-wider text-neutral-500">Unit Cost (৳)
+            <input class="grn-unit-cost mt-1 w-full px-2.5 py-2 rounded-lg text-xs" type="number" min="0" step="any" value="${escapeHtml(item.unitCost ?? (selectedItem?.lastUnitCost ?? selectedItem?.cost ?? ''))}">
+          </label>
+          <label class="text-[10px] uppercase tracking-wider text-neutral-500">Rejection Note
+            <input class="grn-rejection-reason mt-1 w-full px-2.5 py-2 rounded-lg text-xs" type="text" value="${escapeHtml(item.rejectionReason || '')}" placeholder="Required if rejected">
+          </label>
+          <button type="button" class="grn-item-remove px-3 py-2 text-xs text-red-400 hover:underline">Remove</button>
+        </div>
+        <p class="grn-price-variance text-[11px] text-neutral-500"></p>
+      </div>
+    `;
+  }
+
+  function openGoodsReceivedModal(purchaseOrderId = null) {
+    if (!['admin', 'sales', 'manager'].includes(state.role)) return;
+    if (state.role === 'manager' && !purchaseOrderId) {
+      showToast('Managers must receive goods against an Admin-approved purchase order.');
+      return;
+    }
+    const purchaseOrder = purchaseOrderId
+      ? getPurchaseOrders().find(order => order.id === purchaseOrderId)
+      : null;
+    if (purchaseOrderId && (!purchaseOrder || !['issued', 'partially_received'].includes(purchaseOrder.status))) {
+      showToast('Goods can only be received against an issued or partially received PO.');
+      return;
+    }
+    if (!getVendors().length) {
+      showToast('Ask an admin to add a vendor before recording a GRN.');
+      return;
+    }
+    if (!purchaseOrder && state.role === 'sales' && !getAccountsConfig().managementPassHash) {
+      showToast('Management approval must be configured before a salesperson can submit a direct GRN.');
+      return;
+    }
+
+    state.activeGrnPurchaseOrderId = purchaseOrder?.id || null;
+    const form = document.getElementById('goodsReceivedForm');
+    form.reset();
+    document.getElementById('goodsReceivedPoId').value = purchaseOrder?.id || '';
+    document.getElementById('goodsReceivedInvoice').value = '';
+    document.getElementById('goodsReceivedNotes').value = '';
+    document.getElementById('goodsReceivedFormError').classList.add('hidden');
+    document.getElementById('goodsReceivedModalTitle').textContent = purchaseOrder
+      ? `Receive Goods · ${purchaseOrder.poNumber}`
+      : 'Direct / Emergency Buy';
+    document.getElementById('goodsReceivedModalHint').textContent = purchaseOrder
+      ? `Vendor: ${getVendorName(purchaseOrder.vendorId)} · Record only quantities accepted or rejected in this delivery.`
+      : 'Standalone purchase without a PO. Enter delivered, accepted, and rejected quantities.';
+    populateVendorSelect(document.getElementById('goodsReceivedVendor'), purchaseOrder?.vendorId || '');
+    document.getElementById('goodsReceivedVendor').disabled = Boolean(purchaseOrder);
+    document.getElementById('addDirectGrnItemBtn').classList.toggle('hidden', Boolean(purchaseOrder));
+    document.getElementById('goodsReceivedItems').innerHTML = '';
+    if (purchaseOrder) {
+      renderPurchaseOrderGrnItems(purchaseOrder);
+    } else {
+      document.getElementById('goodsReceivedItems').innerHTML = renderDirectGrnItemRow();
+    }
+    document.getElementById('goodsReceivedModal').classList.remove('hidden');
+    document.querySelectorAll('#goodsReceivedItems .grn-item-row').forEach(updateGrnVariance);
+  }
+
+  function collectGoodsReceivedSubmission() {
+    const errorEl = document.getElementById('goodsReceivedFormError');
+    const showError = message => {
+      errorEl.textContent = message;
+      errorEl.classList.remove('hidden');
+      return null;
+    };
+    const poId = document.getElementById('goodsReceivedPoId').value || null;
+    const vendorId = document.getElementById('goodsReceivedVendor').value;
+    if (!getVendors().some(vendor => vendor.id === vendorId)) return showError('Select a valid vendor.');
+
+    const inventory = getInventory();
+    const inventoryById = new Map(inventory.map(item => [item.id, item]));
+    const seenInventoryIds = new Set();
+    const items = [];
+    for (const row of document.querySelectorAll('#goodsReceivedItems .grn-item-row')) {
+      const direct = row.dataset.kind === 'direct';
+      const inventoryId = direct
+        ? row.querySelector('.grn-inventory-select').value
+        : row.dataset.inventoryId;
+      const inventoryItem = inventoryById.get(inventoryId);
+      const acceptedQty = Number(row.querySelector('.grn-accepted').value || 0);
+      const rejectedQty = Number(row.querySelector('.grn-rejected').value || 0);
+      const unitCostValue = row.querySelector('.grn-unit-cost').value;
+      const unitCost = Number(unitCostValue);
+      const orderedQty = direct
+        ? Number(row.querySelector('.grn-ordered').value || 0)
+        : Number(row.dataset.orderedQty);
+      const limit = direct ? orderedQty : Number(row.dataset.outstanding);
+      const rejectionReason = row.querySelector('.grn-rejection-reason').value.trim();
+      if (!inventoryItem) return showError('Select a valid inventory item for every received line.');
+      if (seenInventoryIds.has(inventoryId)) return showError('Each inventory item can appear only once in a GRN.');
+      if (!Number.isFinite(acceptedQty) || acceptedQty < 0 || !Number.isFinite(rejectedQty) || rejectedQty < 0
+        || !Number.isFinite(limit) || limit <= 0 || acceptedQty + rejectedQty <= 0
+        || acceptedQty + rejectedQty > limit + 0.000001) {
+        return showError(`Accepted and rejected quantities for ${inventoryItem.name} must be greater than zero and not exceed the available quantity.`);
+      }
+      if (!unitCostValue.trim() || !Number.isFinite(unitCost) || unitCost < 0) {
+        return showError(`Enter a valid non-negative unit cost for ${inventoryItem.name}.`);
+      }
+      if (rejectedQty > 0 && !rejectionReason) {
+        return showError(`Add a short rejection reason for ${inventoryItem.name}.`);
+      }
+      const referenceCost = Number(row.dataset.referenceCost);
+      seenInventoryIds.add(inventoryId);
+      items.push({
+        inventoryId,
+        itemName: inventoryItem.name,
+        unit: inventoryItem.unit,
+        orderedQty,
+        acceptedQty,
+        rejectedQty,
+        rejectionReason,
+        unitCost,
+        ...(Number.isFinite(referenceCost) && referenceCost >= 0
+          ? {
+            referenceUnitCost: referenceCost,
+            priceVariance: unitCost - referenceCost
+          }
+          : {})
+      });
+    }
+    if (!items.length) return showError('Add at least one accepted or rejected item to this GRN.');
+    if (poId) {
+      const purchaseOrder = getPurchaseOrders().find(order => order.id === poId);
+      if (!purchaseOrder || purchaseOrder.vendorId !== vendorId) return showError('The selected purchase order or vendor is no longer valid.');
+      for (const item of items) {
+        const poItem = (purchaseOrder.items || []).find(line => line.inventoryId === item.inventoryId);
+        const outstanding = poItem ? Number(poItem.orderedQty) - Number(poItem.receivedQty || 0) : 0;
+        if (!poItem || item.acceptedQty + item.rejectedQty > outstanding + 0.000001) {
+          return showError(`The remaining ordered quantity for ${item.itemName} has changed. Reopen the GRN and try again.`);
+        }
+      }
+    }
+    return {
+      poId,
+      vendorId,
+      items,
+      invoiceRef: document.getElementById('goodsReceivedInvoice').value.trim(),
+      notes: document.getElementById('goodsReceivedNotes').value.trim()
+    };
+  }
+
+  function restoreStorageSnapshot(snapshot) {
+    Object.entries(snapshot).forEach(([key, raw]) => {
+      if (raw === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, raw);
+    });
+  }
+
+  function commitStorageUpdates(updates, auditEvent = null, failureMessage = 'The change could not be saved.') {
+    const keys = Object.keys(updates);
+    if (auditEvent) keys.push(STORAGE_KEYS.audit);
+    const snapshot = keys.reduce((previous, key) => {
+      previous[key] = localStorage.getItem(key);
+      return previous;
+    }, {});
+    try {
+      Object.entries(updates).forEach(([key, value]) => writeStorage(key, value));
+      if (auditEvent) recordAuditEvent(auditEvent.action, auditEvent.items, auditEvent.order || null, auditEvent.details);
+      return true;
+    } catch (error) {
+      try {
+        restoreStorageSnapshot(snapshot);
+      } catch (restoreError) {
+        console.error('Unable to roll back a failed purchase or inventory update.', restoreError);
+      }
+      console.error(failureMessage, error);
+      showToast(failureMessage);
+      return false;
+    }
+  }
+
+  function submitGoodsReceivedNote(payload, approvedForSales = false) {
+    if (state.submittingGrn) return false;
+    if (state.role === 'manager' && !payload.poId) {
+      showToast('Managers must receive goods against an Admin-approved purchase order.');
+      return false;
+    }
+    if (state.role !== 'admin' && state.role !== 'manager' && !(state.role === 'sales' && approvedForSales)) {
+      showToast('Management approval is required before a salesperson can submit a GRN.');
+      return false;
+    }
+    state.submittingGrn = true;
+    const inventory = getInventory();
+    const inventoryById = new Map(inventory.map(item => [item.id, item]));
+    const updatedInventory = inventory.map(item => ({ ...item }));
+    const updatedInventoryById = new Map(updatedInventory.map(item => [item.id, item]));
+    const purchaseOrders = getPurchaseOrders();
+    const goodsReceivedNotes = getGoodsReceivedNotes();
+    const purchaseOrder = payload.poId
+      ? purchaseOrders.find(order => order.id === payload.poId)
+      : null;
+    if (payload.poId && (
+      !purchaseOrder
+      || !['issued', 'partially_received'].includes(purchaseOrder.status)
+      || purchaseOrder.vendorId !== payload.vendorId
+    )) {
+      state.submittingGrn = false;
+      showToast('This purchase order is no longer open for receiving or its vendor has changed.');
+      return false;
+    }
+
+    let acceptedSpend = 0;
+    let priceVarianceTotal = 0;
+    const stockMovements = [];
+    for (const item of payload.items) {
+      const inventoryItem = inventoryById.get(item.inventoryId);
+      if (!inventoryItem) {
+        state.submittingGrn = false;
+        showToast(`Inventory item "${item.itemName}" no longer exists.`);
+        return false;
+      }
+      if (purchaseOrder) {
+        const poItem = (purchaseOrder.items || []).find(line => line.inventoryId === item.inventoryId);
+        const outstanding = poItem ? Number(poItem.orderedQty) - Number(poItem.receivedQty || 0) : 0;
+        if (!poItem || item.acceptedQty + item.rejectedQty > outstanding + 0.000001) {
+          state.submittingGrn = false;
+          showToast(`The available PO quantity for ${item.itemName} changed. Reopen the GRN and retry.`);
+          return false;
+        }
+      }
+      const updatedItem = updatedInventoryById.get(item.inventoryId);
+      const oldQty = Number(updatedItem.qty || 0);
+      const acceptedQty = Number(item.acceptedQty || 0);
+      if (acceptedQty > 0) {
+        const oldCost = Number(updatedItem.cost || 0);
+        const purchaseCost = Number(item.unitCost);
+        const newQty = Number((oldQty + acceptedQty).toFixed(6));
+        updatedItem.qty = newQty;
+        updatedItem.cost = oldQty > 0
+          ? Number(((oldQty * oldCost + acceptedQty * purchaseCost) / (oldQty + acceptedQty)).toFixed(4))
+          : purchaseCost;
+        updatedItem.lastUnitCost = purchaseCost;
+        stockMovements.push({
+          inventoryId: item.inventoryId,
+          type: 'GRN_RECEIPT',
+          qtyChange: acceptedQty,
+          balanceBefore: oldQty,
+          balanceAfter: newQty,
+          note: 'Accepted goods receipt.'
+        });
+      }
+      acceptedSpend += acceptedQty * Number(item.unitCost);
+      priceVarianceTotal += acceptedQty * Number(item.priceVariance || 0);
+    }
+
+    if (purchaseOrder) {
+      payload.items.forEach(receivedItem => {
+        const poItem = purchaseOrder.items.find(item => item.inventoryId === receivedItem.inventoryId);
+        poItem.receivedQty = Number((Number(poItem.receivedQty || 0) + Number(receivedItem.acceptedQty || 0)).toFixed(6));
+      });
+      const allReceived = purchaseOrder.items.every(item => Number(item.receivedQty || 0) >= Number(item.orderedQty));
+      const anyAccepted = purchaseOrder.items.some(item => Number(item.receivedQty || 0) > 0);
+      purchaseOrder.status = allReceived ? 'received' : anyAccepted ? 'partially_received' : 'issued';
+    }
+
+    const grn = {
+      id: createRecordId('grn'),
+      grnNumber: createDocumentNumber('GRN', goodsReceivedNotes, 'grnNumber'),
+      poId: purchaseOrder?.id || null,
+      vendorId: payload.vendorId,
+      items: payload.items.map(item => ({ ...item })),
+      invoiceRef: payload.invoiceRef,
+      receivedBy: state.staffId,
+      receivedAt: new Date().toISOString(),
+      notes: payload.notes,
+      receivedByRole: state.role
+    };
+    stockMovements.forEach(movement => {
+      movement.refNumber = grn.grnNumber;
+      movement.note = `Accepted on ${grn.grnNumber}${grn.invoiceRef ? ` · Invoice ${grn.invoiceRef}` : ''}`;
+    });
+    goodsReceivedNotes.unshift(grn);
+    const stockLedger = appendStockLedgerEntries(getStockLedger(), stockMovements);
+    const auditAction = purchaseOrder ? 'grn-submitted' : 'direct-grn-submitted';
+    const auditDetails = {
+      documentNumber: grn.grnNumber,
+      vendorName: getVendorName(grn.vendorId),
+      notes: grn.notes,
+      poNumber: purchaseOrder?.poNumber || 'Direct Purchase',
+      acceptedSpend,
+      priceVarianceTotal
+    };
+    const saved = commitStorageUpdates({
+      [STORAGE_KEYS.inventory]: updatedInventory,
+      [STORAGE_KEYS.purchaseOrders]: purchaseOrders,
+      [STORAGE_KEYS.goodsReceivedNotes]: goodsReceivedNotes,
+      [STORAGE_KEYS.stockLedger]: stockLedger
+    }, {
+      action: auditAction,
+      items: grn.items,
+      details: auditDetails
+    }, 'The GRN and stock update could not be saved.');
+    if (!saved) {
+      state.submittingGrn = false;
+      return false;
+    }
+
+    state.submittingGrn = false;
+    state.activeGrnPurchaseOrderId = null;
+    document.getElementById('goodsReceivedModal').classList.add('hidden');
+    document.getElementById('goodsReceivedForm').reset();
+    renderInventory();
+    renderStockLedger();
+    renderPurchaseOrders();
+    renderGoodsReceivedNotes();
+    renderDailyReport();
+    showToast(`${grn.grnNumber} saved; accepted goods added to stock.`);
+    return true;
+  }
+
+  function renderGoodsReceivedNotes() {
+    const tbody = document.getElementById('goodsReceivedTableBody');
+    const notes = getGoodsReceivedNotes()
+      .filter(note => state.role === 'admin' || note.receivedBy === state.staffId)
+      .sort((a, b) => String(b.receivedAt || '').localeCompare(String(a.receivedAt || '')));
+    tbody.innerHTML = notes.length ? notes.map(note => {
+      const acceptedQty = (note.items || []).reduce((sum, item) => sum + Number(item.acceptedQty || 0), 0);
+      const rejectedQty = (note.items || []).reduce((sum, item) => sum + Number(item.rejectedQty || 0), 0);
+      const acceptedSpend = (note.items || []).reduce((sum, item) => sum + Number(item.acceptedQty || 0) * Number(item.unitCost || 0), 0);
+      const actions = state.role === 'admin'
+        ? `<button type="button" class="grn-adjust-btn text-xs text-gold-400 hover:underline" data-id="${escapeHtml(note.id)}">Adjust Stock</button>`
+        : '—';
+      return `
+        <tr class="hover:bg-white/[0.02]">
+          <td class="py-3 px-4 font-semibold text-gold-400">${escapeHtml(note.grnNumber || '')}<span class="block text-[11px] text-neutral-500">${note.invoiceRef ? `Invoice ${escapeHtml(note.invoiceRef)}` : ''}</span></td>
+          <td class="py-3 px-4 text-xs text-neutral-400">${note.receivedAt ? escapeHtml(new Date(note.receivedAt).toLocaleString()) : '—'}</td>
+          <td class="py-3 px-4 text-xs text-white">${escapeHtml(getVendorName(note.vendorId))}<span class="block text-[11px] text-neutral-500">${escapeHtml(note.receivedBy || '')}</span></td>
+          <td class="py-3 px-4 text-xs ${note.poId ? 'text-blue-300' : 'text-amber-300'}">${note.poId ? escapeHtml(getPurchaseOrders().find(order => order.id === note.poId)?.poNumber || 'PO') : 'Direct Purchase'}</td>
+          <td class="py-3 px-4 text-xs text-neutral-300">${acceptedQty} accepted / ${rejectedQty} rejected</td>
+          <td class="py-3 px-4 text-xs text-white">${formatMoney(acceptedSpend)}</td>
+          <td class="py-3 px-4 text-right">${actions}</td>
+        </tr>
+      `;
+    }).join('') : `<tr><td colspan="7" class="py-8 text-center text-neutral-500 text-sm">No goods received notes recorded yet.</td></tr>`;
+  }
+
+  function openGrnAdjustment(grnId) {
+    if (state.role !== 'admin') return;
+    const grn = getGoodsReceivedNotes().find(note => note.id === grnId);
+    if (!grn) {
+      showToast('Goods received note not found.');
+      return;
+    }
+    const eligibleItems = (grn.items || []).filter(item =>
+      Number(item.acceptedQty || 0) > 0 && getInventory().some(stock => stock.id === item.inventoryId)
+    );
+    if (!eligibleItems.length) {
+      showToast('This GRN has no accepted stock available to adjust.');
+      return;
+    }
+    document.getElementById('grnAdjustmentForm').reset();
+    document.getElementById('grnAdjustmentId').value = grn.id;
+    document.getElementById('grnAdjustmentReference').textContent = `${grn.grnNumber} · ${getVendorName(grn.vendorId)} · Original GRN remains unchanged`;
+    document.getElementById('grnAdjustmentItem').innerHTML = eligibleItems.map(item =>
+      `<option value="${escapeHtml(item.inventoryId)}">${escapeHtml(item.itemName)} · accepted ${Number(item.acceptedQty)} ${escapeHtml(item.unit || '')}</option>`
+    ).join('');
+    document.getElementById('grnAdjustmentModal').classList.remove('hidden');
+  }
+
+  function openStockAdjustment(inventoryId = '') {
+    if (state.role !== 'admin') return;
+    const inventory = getInventory();
+    if (!inventory.length) {
+      showToast('Add an inventory item before recording a stock adjustment.');
+      return;
+    }
+    document.getElementById('grnAdjustmentForm').reset();
+    document.getElementById('grnAdjustmentId').value = '';
+    document.getElementById('grnAdjustmentReference').textContent = 'Record a signed, reason-required stock transaction. Current stock will not be overwritten.';
+    document.getElementById('grnAdjustmentItem').innerHTML = inventory.map(item =>
+      `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · current ${Number(item.qty || 0)} ${escapeHtml(item.unit || '')}</option>`
+    ).join('');
+    if (inventory.some(item => item.id === inventoryId)) {
+      document.getElementById('grnAdjustmentItem').value = inventoryId;
+    }
+    document.getElementById('grnAdjustmentModal').classList.remove('hidden');
+  }
+
+  function saveGrnAdjustment() {
+    if (state.role !== 'admin') return;
+    const grnId = document.getElementById('grnAdjustmentId').value;
+    const grn = getGoodsReceivedNotes().find(note => note.id === grnId);
+    const inventoryId = document.getElementById('grnAdjustmentItem').value;
+    const adjustmentQty = Number(document.getElementById('grnAdjustmentQty').value);
+    const adjustmentType = document.getElementById('grnAdjustmentType').value;
+    const reason = document.getElementById('grnAdjustmentReason').value.trim();
+    const grnItem = grn?.items?.find(item => item.inventoryId === inventoryId && Number(item.acceptedQty || 0) > 0);
+    const inventory = getInventory();
+    const inventoryItem = inventory.find(item => item.id === inventoryId);
+    if ((grnId && (!grn || !grnItem)) || !inventoryItem || !Number.isFinite(adjustmentQty) || adjustmentQty === 0 || !reason) {
+      showToast('Choose an inventory item, enter a non-zero adjustment, and provide a reason.');
+      return;
+    }
+    if (!['correction', 'wastage'].includes(adjustmentType) || (adjustmentType === 'wastage' && adjustmentQty > 0)) {
+      showToast('Wastage must be recorded as a negative quantity change.');
+      return;
+    }
+    const balanceBefore = Number(inventoryItem.qty || 0);
+    const balanceAfter = Number((balanceBefore + adjustmentQty).toFixed(6));
+    inventoryItem.qty = balanceAfter;
+    const stockLedger = getStockLedger();
+    const refNumber = createDocumentNumber('ADJ', stockLedger, 'refNumber');
+    const ledger = appendStockLedgerEntries(stockLedger, [{
+      inventoryId,
+      type: adjustmentType === 'wastage' ? 'WASTAGE_ADJUSTMENT' : 'STOCK_ADJUSTMENT',
+      refNumber,
+      qtyChange: adjustmentQty,
+      balanceBefore,
+      balanceAfter,
+      note: `${reason}${grn ? ` · correction for ${grn.grnNumber}` : ''}`
+    }]);
+    const saved = commitStorageUpdates({
+      [STORAGE_KEYS.inventory]: inventory,
+      [STORAGE_KEYS.stockLedger]: ledger
+    }, {
+      action: 'inventory-adjustment',
+      items: [{
+        inventoryId,
+        name: inventoryItem.name,
+        unit: inventoryItem.unit,
+        qty: adjustmentQty,
+        price: Number(inventoryItem.lastUnitCost ?? inventoryItem.cost ?? 0)
+      }],
+      details: {
+        documentNumber: refNumber,
+        vendorName: grn ? getVendorName(grn.vendorId) : '',
+        reason,
+        adjustmentType: adjustmentType === 'wastage' ? 'WASTAGE_ADJUSTMENT' : 'STOCK_ADJUSTMENT',
+        relatedGrn: grn?.grnNumber || ''
+      }
+    }, 'The stock adjustment could not be saved.');
+    if (!saved) return;
+    document.getElementById('grnAdjustmentModal').classList.add('hidden');
+    renderInventory();
+    renderGoodsReceivedNotes();
+    renderStockLedger();
+    renderDailyReport();
+    showToast(`${inventoryItem.name} stock adjusted by ${adjustmentQty > 0 ? '+' : ''}${adjustmentQty} ${inventoryItem.unit}.`);
   }
 
   // ==========================================
@@ -996,15 +2123,31 @@
     const labels = {
       'cart-item-removed': 'Cart Item Removed',
       'cart-cleared': 'Cart Cleared',
-      'order-voided': 'Order Voided'
+      'order-voided': 'Order Voided',
+      'po-submitted-for-approval': 'Purchase Order Submitted for Approval',
+      'po-approved': 'Purchase Order Approved',
+      'po-rejected': 'Purchase Order Rejected',
+      'po-cancelled': 'Purchase Order Cancelled',
+      'grn-submitted': 'Goods Received',
+      'direct-grn-submitted': 'Direct Purchase Received',
+      'inventory-adjustment': 'Inventory Adjustment'
     };
     return labels[action] || 'Activity';
   }
 
   function formatAuditItems(items) {
     return (Array.isArray(items) ? items : []).filter(item => item && typeof item === 'object').map(item =>
-      `${Number(item.qty || 0)}x ${item.name || 'Unknown item'}${item.variant ? ` (${item.variant})` : ''} @ ${formatMoney(Number(item.price || 0))}`
+      item.acceptedQty !== undefined || item.rejectedQty !== undefined
+        ? `${item.name || 'Unknown item'}: ${Number(item.acceptedQty || 0)} accepted / ${Number(item.rejectedQty || 0)} rejected ${item.unit || ''} @ ${formatMoney(Number(item.price || 0))}${item.rejectionReason ? ` (${item.rejectionReason})` : ''}`
+        : `${Number(item.qty || 0)}x ${item.name || 'Unknown item'}${item.variant ? ` (${item.variant})` : ''} @ ${formatMoney(Number(item.price || 0))}`
     ).join('; ');
+  }
+
+  function formatAuditDetails(details) {
+    if (!details || typeof details !== 'object') return '';
+    return [details.documentNumber, details.vendorName, details.reason, details.notes]
+      .filter(Boolean)
+      .join(' • ');
   }
 
   function getAuditEventsForReport() {
@@ -1022,6 +2165,217 @@
     });
   }
 
+  function recordMatchesReportPeriod(record, dateProperty, period) {
+    if (!record || !record[dateProperty]) return false;
+    if (period.mode === 'all') return true;
+    const dateKey = getLocalDateKey(record[dateProperty]);
+    if (period.mode === 'range') return dateKey >= period.start && dateKey <= period.end;
+    return dateKey === period.start;
+  }
+
+  function buildActivityLogSheet(events) {
+    return {
+      name: 'Activity Log',
+      rows: [
+        ['Date / Time', 'Staff ID', 'Role', 'Action', 'Document', 'Vendor', 'Order ID', 'Items', 'Notes / Reason', 'Order Total (BDT)'],
+        ...events.map(event => [
+          event.occurredAt ? new Date(event.occurredAt).toLocaleString() : '',
+          event.staffId || '',
+          event.role || '',
+          getAuditActionLabel(event.action),
+          event.details?.documentNumber || '',
+          event.details?.vendorName || '',
+          event.orderId || '',
+          formatAuditItems(event.items),
+          [event.details?.notes, event.details?.reason].filter(Boolean).join(' · '),
+          event.action === 'order-voided' ? Math.round(Number(event.total || 0)) : ''
+        ])
+      ]
+    };
+  }
+
+  function buildPurchaseReportSheets(period) {
+    const vendors = new Map(getVendors().map(vendor => [vendor.id, vendor.name]));
+    const allPurchaseOrders = getPurchaseOrders();
+    const purchaseOrders = allPurchaseOrders.filter(order => recordMatchesReportPeriod(order, 'createdAt', period));
+    const goodsReceivedNotes = getGoodsReceivedNotes().filter(note => recordMatchesReportPeriod(note, 'receivedAt', period));
+    const poById = new Map(allPurchaseOrders.map(order => [order.id, order]));
+
+    const purchaseOrderRows = [
+      ['PO Number', 'Created At', 'Vendor', 'Status', 'Expected Date', 'Items', 'Ordered Value (BDT)', 'Accepted Value (BDT)', 'Created By', 'Approved By']
+    ];
+    purchaseOrders.forEach(order => {
+      const orderedValue = (order.items || []).reduce((sum, item) => sum + Number(item.orderedQty || 0) * Number(item.unitCost || 0), 0);
+      const acceptedValue = (order.items || []).reduce((sum, item) => sum + Number(item.receivedQty || 0) * Number(item.unitCost || 0), 0);
+      purchaseOrderRows.push([
+        order.poNumber || '',
+        order.createdAt ? new Date(order.createdAt).toLocaleString() : '',
+        vendors.get(order.vendorId) || 'Unknown vendor',
+        order.status || '',
+        order.expectedDate || '',
+        (order.items || []).length,
+        Math.round(orderedValue),
+        Math.round(acceptedValue),
+        order.createdBy || '',
+        order.approvedBy || ''
+      ]);
+    });
+
+    const goodsReceivedRows = [
+      ['GRN Number', 'Received At', 'Vendor', 'Source', 'Invoice / Ref', 'Accepted Qty', 'Rejected Qty', 'Accepted Spend (BDT)', 'Rejected Value (BDT)', 'Price Variance (BDT)', 'Received By', 'Notes']
+    ];
+    const priceVarianceRows = [
+      ['GRN Number', 'Date', 'Vendor', 'Item', 'Unit', 'Reference Unit Cost (BDT)', 'Actual Unit Cost (BDT)', 'Variance / Unit (BDT)', 'Accepted Qty', 'Total Variance (BDT)']
+    ];
+    const vendorTotals = new Map();
+    goodsReceivedNotes.forEach(note => {
+      let acceptedQty = 0;
+      let rejectedQty = 0;
+      let acceptedSpend = 0;
+      let rejectedValue = 0;
+      let varianceTotal = 0;
+      (note.items || []).forEach(item => {
+        const accepted = Number(item.acceptedQty || 0);
+        const rejected = Number(item.rejectedQty || 0);
+        const unitCost = Number(item.unitCost || 0);
+        const variancePerUnit = Number(item.priceVariance || 0);
+        acceptedQty += accepted;
+        rejectedQty += rejected;
+        acceptedSpend += accepted * unitCost;
+        rejectedValue += rejected * unitCost;
+        varianceTotal += accepted * variancePerUnit;
+        if (item.referenceUnitCost !== undefined && Math.abs(variancePerUnit) >= 0.0001) {
+          priceVarianceRows.push([
+            note.grnNumber || '',
+            note.receivedAt ? new Date(note.receivedAt).toLocaleString() : '',
+            vendors.get(note.vendorId) || 'Unknown vendor',
+            item.itemName || '',
+            item.unit || '',
+            Number(item.referenceUnitCost || 0),
+            unitCost,
+            variancePerUnit,
+            accepted,
+            Math.round(accepted * variancePerUnit)
+          ]);
+        }
+      });
+      const purchaseOrder = note.poId ? poById.get(note.poId) : null;
+      goodsReceivedRows.push([
+        note.grnNumber || '',
+        note.receivedAt ? new Date(note.receivedAt).toLocaleString() : '',
+        vendors.get(note.vendorId) || 'Unknown vendor',
+        purchaseOrder?.poNumber || 'Direct Purchase',
+        note.invoiceRef || '',
+        acceptedQty,
+        rejectedQty,
+        Math.round(acceptedSpend),
+        Math.round(rejectedValue),
+        Math.round(varianceTotal),
+        note.receivedBy || '',
+        note.notes || ''
+      ]);
+
+      const vendorName = vendors.get(note.vendorId) || 'Unknown vendor';
+      const total = vendorTotals.get(note.vendorId) || {
+        vendorName,
+        grnCount: 0,
+        acceptedQty: 0,
+        rejectedQty: 0,
+        acceptedSpend: 0,
+        rejectedValue: 0,
+        varianceTotal: 0
+      };
+      total.grnCount += 1;
+      total.acceptedQty += acceptedQty;
+      total.rejectedQty += rejectedQty;
+      total.acceptedSpend += acceptedSpend;
+      total.rejectedValue += rejectedValue;
+      total.varianceTotal += varianceTotal;
+      vendorTotals.set(note.vendorId, total);
+    });
+
+    const vendorSpendRows = [
+      ['Vendor', 'GRNs', 'Accepted Qty', 'Rejected Qty', 'Accepted Spend (BDT)', 'Rejected Value (BDT)', 'Price Variance (BDT)'],
+      ...Array.from(vendorTotals.values()).sort((a, b) => a.vendorName.localeCompare(b.vendorName)).map(total => [
+        total.vendorName,
+        total.grnCount,
+        total.acceptedQty,
+        total.rejectedQty,
+        Math.round(total.acceptedSpend),
+        Math.round(total.rejectedValue),
+        Math.round(total.varianceTotal)
+      ])
+    ];
+
+    return [
+      { name: 'Purchase Orders', rows: purchaseOrderRows },
+      { name: 'Goods Received', rows: goodsReceivedRows },
+      { name: 'Vendor Spend', rows: vendorSpendRows },
+      { name: 'Price Variance', rows: priceVarianceRows }
+    ];
+  }
+
+  function buildStockLedgerReportSheets(period) {
+    const inventory = getInventory();
+    const inventoryById = new Map(inventory.map(item => [item.id, item]));
+    const ledger = getStockLedger().filter(entry => recordMatchesReportPeriod(entry, 'timestamp', period));
+    const ledgerRows = [
+      ['Date / Time', 'Inventory Item', 'Transaction Type', 'Reference', 'Qty Change', 'Balance Before', 'Balance After', 'Performed By', 'Note'],
+      ...ledger.map(entry => {
+        const item = inventoryById.get(entry.inventoryId);
+        const unit = item?.unit || '';
+        return [
+          entry.timestamp ? new Date(entry.timestamp).toLocaleString() : '',
+          item?.name || entry.inventoryId || '',
+          entry.type || '',
+          entry.refNumber || '',
+          `${Number(entry.qtyChange || 0)} ${unit}`.trim(),
+          `${Number(entry.balanceBefore || 0)} ${unit}`.trim(),
+          `${Number(entry.balanceAfter || 0)} ${unit}`.trim(),
+          entry.performedBy || '',
+          entry.note || ''
+        ];
+      })
+    ];
+    const negativeRows = [
+      ['Record Type', 'Date / Time', 'Inventory Item', 'Transaction Type', 'Reference', 'Qty Change', 'Balance Before', 'Balance After', 'Performed By', 'Note']
+    ];
+    ledger.filter(entry => Number(entry.balanceBefore) < 0 || Number(entry.balanceAfter) < 0).forEach(entry => {
+      const item = inventoryById.get(entry.inventoryId);
+      const unit = item?.unit || '';
+      negativeRows.push([
+        'Negative-balance movement',
+        entry.timestamp ? new Date(entry.timestamp).toLocaleString() : '',
+        item?.name || entry.inventoryId || '',
+        entry.type || '',
+        entry.refNumber || '',
+        `${Number(entry.qtyChange || 0)} ${unit}`.trim(),
+        `${Number(entry.balanceBefore || 0)} ${unit}`.trim(),
+        `${Number(entry.balanceAfter || 0)} ${unit}`.trim(),
+        entry.performedBy || '',
+        entry.note || ''
+      ]);
+    });
+    inventory.filter(item => Number(item.qty) < 0).forEach(item => {
+      negativeRows.push([
+        'Current negative balance',
+        new Date().toLocaleString(),
+        item.name || item.id || '',
+        'CURRENT_BALANCE',
+        '',
+        '',
+        '',
+        `${Number(item.qty)} ${item.unit || ''}`.trim(),
+        '',
+        'Current stock remains negative; use sales, GRNs, voids, or audited adjustments to change it.'
+      ]);
+    });
+    return [
+      { name: 'Stock Ledger', rows: ledgerRows },
+      { name: 'Negative Stock Audit', rows: negativeRows }
+    ];
+  }
+
   function renderAuditReport() {
     const tbody = document.getElementById('adminActivityTableBody');
     if (state.role !== 'admin') {
@@ -1034,13 +2388,13 @@
     document.getElementById('adminActivityDateLabel').textContent = getDailyReportPeriod().label;
 
     if (!events.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-neutral-500 text-sm">No item removals or voids during this period.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-neutral-500 text-sm">No recorded activity during this period.</td></tr>`;
       return;
     }
 
     tbody.innerHTML = events.map(event => {
       const dateText = new Date(event.occurredAt).toLocaleString();
-      const roleLabel = event.role === 'admin' ? 'Admin' : event.role === 'sales' ? 'Sales' : '—';
+      const roleLabel = event.role === 'admin' ? 'Admin' : event.role === 'manager' ? 'Manager' : event.role === 'sales' ? 'Sales' : '—';
       const orderTotal = event.action === 'order-voided' ? formatMoney(Number(event.total || 0)) : '—';
       return `
         <tr class="hover:bg-white/[0.02]">
@@ -1048,7 +2402,7 @@
           <td class="py-3 px-4 text-xs text-white">${escapeHtml(event.staffId || '—')} <span class="text-neutral-500">(${roleLabel})</span></td>
           <td class="py-3 px-4 text-xs text-amber-300">${escapeHtml(getAuditActionLabel(event.action))}</td>
           <td class="py-3 px-4 text-xs text-gold-400">${escapeHtml(event.orderId || '—')}</td>
-          <td class="py-3 px-4 text-xs text-neutral-300">${escapeHtml(formatAuditItems(event.items)) || '—'}</td>
+          <td class="py-3 px-4 text-xs text-neutral-300">${escapeHtml([formatAuditItems(event.items), formatAuditDetails(event.details)].filter(Boolean).join(' • ')) || '—'}</td>
           <td class="py-3 px-4 text-right text-xs text-white">${orderTotal}</td>
         </tr>
       `;
@@ -1217,19 +2571,11 @@
       { name: 'Items', rows: itemRows }
     ];
     if (state.role === 'admin') {
-      const activityRows = [
-        ['Date / Time', 'Staff ID', 'Role', 'Action', 'Order ID', 'Items', 'Order Total (BDT)'],
-        ...getAuditEventsForReport().map(event => [
-          new Date(event.occurredAt).toLocaleString(),
-          event.staffId || '',
-          event.role || '',
-          getAuditActionLabel(event.action),
-          event.orderId || '',
-          formatAuditItems(event.items),
-          event.action === 'order-voided' ? Math.round(Number(event.total || 0)) : ''
-        ])
-      ];
-      workbookSheets.push({ name: 'Activity Log', rows: activityRows });
+      workbookSheets.push(
+        buildActivityLogSheet(getAuditEventsForReport()),
+        ...buildPurchaseReportSheets(period),
+        ...buildStockLedgerReportSheets(period)
+      );
     }
 
     const blob = buildXlsxWorkbook(workbookSheets);
@@ -1268,6 +2614,32 @@
           <div class="flex items-center gap-3 flex-shrink-0">
             <button type="button" class="sales-toggle-btn text-gold-400 hover:underline" data-id="${escapeHtml(user.id)}">${active ? 'Disable' : 'Enable'}</button>
             <button type="button" class="sales-del-btn text-red-400 hover:underline" data-id="${escapeHtml(user.id)}">Remove</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderManagerAccounts() {
+    if (state.role !== 'admin') return;
+    const container = document.getElementById('managerAccountsList');
+    const accounts = getAccountsConfig();
+    if (!accounts.managerUsers.length) {
+      container.innerHTML = `<p class="text-xs text-neutral-500 py-2">No manager accounts configured yet.</p>`;
+      return;
+    }
+    container.innerHTML = accounts.managerUsers.map(user => {
+      const active = user.active !== false;
+      return `
+        <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-dark-500/70 border border-white/5 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full ${active ? 'bg-emerald-400' : 'bg-neutral-600'}"></span>
+            <span class="font-medium text-white truncate">${escapeHtml(user.id)}</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full border ${active ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10' : 'border-white/10 text-neutral-500'}">${active ? 'Active' : 'Disabled'}</span>
+          </div>
+          <div class="flex items-center gap-3 flex-shrink-0">
+            <button type="button" class="manager-toggle-btn text-gold-400 hover:underline" data-id="${escapeHtml(user.id)}">${active ? 'Disable' : 'Enable'}</button>
+            <button type="button" class="manager-del-btn text-red-400 hover:underline" data-id="${escapeHtml(user.id)}">Remove</button>
           </div>
         </div>
       `;
@@ -1609,7 +2981,7 @@
     });
 
     const inventoryRows = [
-      ['Item ID', 'Item Name', 'Category', 'Quantity', 'Unit', 'Min Alert', 'Unit Cost (BDT)', 'Stock Value (BDT)', 'Status'],
+      ['Item ID', 'Item Name', 'Category', 'Quantity', 'Unit', 'Min Alert', 'Weighted Avg Unit Cost (BDT)', 'Last Unit Cost (BDT)', 'Stock Value (BDT)', 'Status'],
       ...inventory.map(item => [
         item.id || '',
         item.name || '',
@@ -1618,6 +2990,7 @@
         item.unit || '',
         Number(item.min || 0),
         Number(item.cost || 0),
+        Number(item.lastUnitCost ?? item.cost ?? 0),
         Math.round(Number(item.qty || 0) * Number(item.cost || 0)),
         getStockStatus(item).label
       ])
@@ -1648,12 +3021,16 @@
       });
     });
 
+    const allTimePeriod = { mode: 'all', start: null, end: null, label: 'All time' };
     const blob = buildXlsxWorkbook([
       { name: 'Summary', rows: summaryRows, headerRows: summaryHeaderRows },
       { name: 'Orders', rows: orderRows },
       { name: 'Order Items', rows: orderItemRows },
       { name: 'Inventory', rows: inventoryRows },
-      { name: 'Menu', rows: menuRows }
+      { name: 'Menu', rows: menuRows },
+      buildActivityLogSheet(getAuditEvents()),
+      ...buildPurchaseReportSheets(allTimePeriod),
+      ...buildStockLedgerReportSheets(allTimePeriod)
     ]);
 
     const url = URL.createObjectURL(blob);
@@ -1720,7 +3097,7 @@
         <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(r.item.priceLabel || '—')}</td>
         <td class="py-3 px-4 text-xs ${r.item.recipe?.length ? 'text-emerald-300' : 'text-amber-300'}">${r.item.recipe?.length ? `${r.item.recipeLocked ? 'Locked · ' : ''}${r.item.recipe.length} ingredient${r.item.recipe.length === 1 ? '' : 's'}` : 'No recipe'}</td>
         <td class="py-3 px-4 text-right whitespace-nowrap">
-          <button type="button" class="menu-edit-btn text-xs text-gold-400 hover:underline mr-3" data-ci="${r.ci}" data-si="${r.si}" data-ii="${r.ii}">Edit</button>
+          <button type="button" class="menu-edit-btn text-xs text-gold-400 hover:underline mr-3" data-ci="${r.ci}" data-si="${r.si}" data-ii="${r.ii}">Edit Item &amp; Recipe</button>
           <button type="button" class="menu-del-btn text-xs text-red-400 hover:underline" data-ci="${r.ci}" data-si="${r.si}" data-ii="${r.ii}">Delete</button>
         </td>
       </tr>
@@ -1874,8 +3251,39 @@
   // ==========================================
   // PORTAL NAVIGATION & EVENTS
   // ==========================================
+  function switchInventorySubtab(tabName) {
+    const allowedTabs = state.role === 'admin'
+      ? ['stock', 'stock-ledger', 'purchase-orders', 'grn', 'vendors']
+      : state.role === 'manager'
+        ? ['purchase-orders', 'grn']
+        : ['grn'];
+    const defaultTab = state.role === 'admin' ? 'stock' : state.role === 'manager' ? 'purchase-orders' : 'grn';
+    if (!allowedTabs.includes(tabName)) tabName = defaultTab;
+    state.inventorySubtab = tabName;
+    document.querySelectorAll('.inventory-subtab').forEach(button => {
+      const active = button.dataset.inventoryTab === tabName;
+      button.classList.toggle('active', active);
+      button.classList.toggle('border-gold-500/40', active);
+      button.classList.toggle('bg-gold-500/15', active);
+      button.classList.toggle('text-gold-400', active);
+      button.classList.toggle('border-white/10', !active);
+      button.classList.toggle('text-neutral-400', !active);
+    });
+    document.querySelectorAll('.inventory-subpanel').forEach(panel => {
+      panel.classList.toggle('hidden', panel.id !== `inventory-panel-${tabName}`);
+    });
+
+    if (tabName === 'stock') renderInventory();
+    if (tabName === 'stock-ledger') renderStockLedger();
+    if (tabName === 'purchase-orders') renderPurchaseOrders();
+    if (tabName === 'grn') renderGoodsReceivedNotes();
+    if (tabName === 'vendors') renderVendors();
+  }
+
   function switchPortalTab(tabName) {
-    if (state.role !== 'admin' && tabName !== 'pos' && tabName !== 'daily') {
+    if (state.role === 'manager' && tabName !== 'inventory') {
+      tabName = 'inventory';
+    } else if (state.role === 'sales' && !['pos', 'daily', 'inventory'].includes(tabName)) {
       tabName = 'pos';
     }
     state.activePortalTab = tabName;
@@ -1891,12 +3299,15 @@
     document.querySelectorAll('.pos-tab-panel').forEach(panel => {
       panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
     });
+    if (tabName === 'inventory') {
+      switchInventorySubtab(state.role === 'admin' || state.role === 'manager' ? state.inventorySubtab : 'grn');
+    }
     if (tabName === 'daily') renderDailyReport();
-    if (tabName === 'inventory') renderInventory();
     if (tabName === 'orders') renderOrders();
     if (tabName === 'menu') renderMenuManager();
     if (tabName === 'settings') {
       renderSalesAccounts();
+      renderManagerAccounts();
       renderManagementPasswordStatus();
     }
   }
@@ -1917,9 +3328,15 @@
       document.getElementById('settingServicePct').value = billing.servicePct;
       document.getElementById('credNewId').value = getAccountsConfig().admin.id;
       renderInventory();
+      getStockLedger();
       renderOrders();
       renderMenuManager();
       renderSalesAccounts();
+      renderManagerAccounts();
+      renderPurchaseOrders();
+      renderGoodsReceivedNotes();
+      renderVendors();
+      renderStockLedger();
     }
 
     renderPosCategories();
@@ -1932,7 +3349,10 @@
     document.querySelectorAll('.pos-nav-tab').forEach(btn => {
       btn.addEventListener('click', () => switchPortalTab(btn.dataset.tab));
     });
-
+    document.getElementById('inventorySubnav').addEventListener('click', e => {
+      const button = e.target.closest('.inventory-subtab');
+      if (button) switchInventorySubtab(button.dataset.inventoryTab);
+    });
     // POS search & categories
     document.getElementById('posSearch').addEventListener('input', e => {
       state.posSearch = e.target.value;
@@ -2099,11 +3519,21 @@
         return;
       }
       order.inventoryDeductions = recipeResult.deductions;
-      if (recipeResult.deductions.length) {
-        writeStorage(STORAGE_KEYS.inventory, recipeResult.updatedInventory);
-      }
       orders.unshift(order);
-      writeStorage(STORAGE_KEYS.orders, orders);
+      const stockMovements = recipeResult.stockMovements.map(movement => ({
+        ...movement,
+        refNumber: order.id,
+        note: `Recipe ingredients deducted for sale ${order.id}.`
+      }));
+      const updates = {
+        [STORAGE_KEYS.orders]: orders,
+        [STORAGE_KEYS.stockLedger]: appendStockLedgerEntries(getStockLedger(), stockMovements)
+      };
+      if (recipeResult.deductions.length) {
+        updates[STORAGE_KEYS.inventory] = recipeResult.updatedInventory;
+      }
+      const saved = commitStorageUpdates(updates, null, 'The sale and stock deduction could not be saved.');
+      if (!saved) return;
       state.cart = [];
       document.getElementById('orderTableRef').value = '';
       document.getElementById('orderCustomerName').value = '';
@@ -2113,7 +3543,10 @@
       document.getElementById('cartDiscountPct').value = '0';
       renderCart();
       renderDailyReport();
-      if (state.role === 'admin') renderInventory();
+      if (state.role === 'admin') {
+        renderInventory();
+        renderStockLedger();
+      }
       if (state.role === 'admin') renderOrders();
       showToast(recipeResult.missingRecipes.length
         ? `Order ${order.id} saved; no stock deducted for items without recipes: ${recipeResult.missingRecipes.join(', ')}.`
@@ -2194,45 +3627,50 @@
       if (state.role !== 'admin') return;
       const items = getInventory();
       const editId = document.getElementById('invItemId').value;
+      const existingItem = items.find(item => item.id === editId);
+      if (editId && !existingItem) {
+        showToast('This inventory item no longer exists.');
+        return;
+      }
       const payload = {
         id: editId || `inv-${Date.now()}`,
         name: document.getElementById('invItemName').value.trim(),
         category: document.getElementById('invItemCategory').value,
         unit: document.getElementById('invItemUnit').value,
-        qty: Math.max(0, Number(document.getElementById('invItemQty').value)),
+        qty: existingItem ? Number(existingItem.qty || 0) : 0,
         min: Math.max(0, Number(document.getElementById('invItemMin').value)),
-        cost: Math.max(0, Number(document.getElementById('invItemCost').value))
+        cost: Number(existingItem?.cost || 0),
+        ...(existingItem?.lastUnitCost !== undefined ? { lastUnitCost: Number(existingItem.lastUnitCost) } : {})
       };
 
       if (editId) {
         const idx = items.findIndex(i => i.id === editId);
-        if (idx !== -1) {
-          if (items[idx].unit !== payload.unit && getMenuItemsUsingIngredient(editId).length) {
-            showToast('Remove this ingredient from linked recipes before changing its stock unit.');
-            return;
-          }
-          items[idx] = payload;
+        if (items[idx].unit !== payload.unit && getMenuItemsUsingIngredient(editId).length) {
+          showToast('Remove this ingredient from linked recipes before changing its stock unit.');
+          return;
         }
+        items[idx] = { ...items[idx], ...payload };
       } else {
         items.unshift(payload);
       }
       writeStorage(STORAGE_KEYS.inventory, items);
       document.getElementById('inventoryModal').classList.add('hidden');
       renderInventory();
+      renderStockLedger();
       showToast(editId ? 'Stock item updated.' : 'Stock item added.');
     });
 
     document.getElementById('inventoryTableBody').addEventListener('click', e => {
       if (state.role !== 'admin') return;
-      const stepBtn = e.target.closest('.inv-step-btn');
-      if (stepBtn) {
-        const items = getInventory();
-        const item = items.find(i => i.id === stepBtn.dataset.id);
-        if (item) {
-          item.qty = Math.max(0, Number((item.qty + Number(stepBtn.dataset.delta)).toFixed(2)));
-          writeStorage(STORAGE_KEYS.inventory, items);
-          renderInventory();
-        }
+      const viewLedgerBtn = e.target.closest('.inv-view-ledger-btn');
+      if (viewLedgerBtn) {
+        state.stockLedgerFilterInventoryId = viewLedgerBtn.dataset.id;
+        switchInventorySubtab('stock-ledger');
+        return;
+      }
+      const adjustStockBtn = e.target.closest('.inv-adjust-stock-btn');
+      if (adjustStockBtn) {
+        openStockAdjustment(adjustStockBtn.dataset.id);
         return;
       }
       const editBtn = e.target.closest('.inv-edit-btn');
@@ -2248,11 +3686,174 @@
           showToast(`Cannot delete this ingredient; it is used by ${linkedItems.length} menu recipe${linkedItems.length === 1 ? '' : 's'}.`);
           return;
         }
+        if (getStockLedger().some(entry => entry.inventoryId === delBtn.dataset.id)) {
+          showToast('This item has stock history and cannot be deleted. Keep it inactive by renaming it if it is no longer used.');
+          return;
+        }
         const items = getInventory().filter(i => i.id !== delBtn.dataset.id);
         writeStorage(STORAGE_KEYS.inventory, items);
         renderInventory();
+        renderStockLedger();
         showToast('Stock item removed.');
       }
+    });
+    document.getElementById('stockLedgerItemFilter').addEventListener('change', e => {
+      state.stockLedgerFilterInventoryId = e.target.value;
+      renderStockLedger();
+    });
+
+    // Vendors, purchase orders, and receiving
+    document.getElementById('addVendorBtn').addEventListener('click', () => openVendorModal());
+    document.getElementById('cancelVendorModal').addEventListener('click', () => {
+      document.getElementById('vendorModal').classList.add('hidden');
+    });
+    document.getElementById('vendorForm').addEventListener('submit', e => {
+      e.preventDefault();
+      saveVendor();
+    });
+    document.getElementById('vendorsTableBody').addEventListener('click', e => {
+      if (state.role !== 'admin') return;
+      const editButton = e.target.closest('.vendor-edit-btn');
+      if (editButton) {
+        const vendor = getVendors().find(item => item.id === editButton.dataset.id);
+        if (vendor) openVendorModal(vendor);
+        return;
+      }
+      const deleteButton = e.target.closest('.vendor-delete-btn');
+      if (!deleteButton) return;
+      if (vendorIsReferenced(deleteButton.dataset.id)) {
+        showToast('This vendor is used by purchase or receiving records and cannot be deleted.');
+        return;
+      }
+      if (!window.confirm('Delete this vendor?')) return;
+      writeStorage(STORAGE_KEYS.vendors, getVendors().filter(vendor => vendor.id !== deleteButton.dataset.id));
+      renderVendors();
+      showToast('Vendor deleted.');
+    });
+
+    document.getElementById('createPurchaseOrderBtn').addEventListener('click', () => openPurchaseOrderModal());
+    document.getElementById('reorderLowStockBtn').addEventListener('click', () => {
+      if (!['admin', 'manager'].includes(state.role)) return;
+      const lowItems = getInventory().filter(item => Number(item.qty) <= Number(item.min));
+      if (!lowItems.length) {
+        showToast('No stock items are at or below their minimum level.');
+        return;
+      }
+      const suggestedItems = lowItems.map(item => ({
+        inventoryId: item.id,
+        orderedQty: Math.max(Number(item.min) - Number(item.qty), 1),
+        unitCost: Number(item.lastUnitCost ?? item.cost ?? 0),
+        receivedQty: 0
+      }));
+      openPurchaseOrderModal(suggestedItems);
+    });
+    document.getElementById('cancelPurchaseOrderModal').addEventListener('click', () => {
+      document.getElementById('purchaseOrderModal').classList.add('hidden');
+    });
+    document.getElementById('addPurchaseOrderItemBtn').addEventListener('click', () => {
+      if (!['admin', 'manager'].includes(state.role)) return;
+      const items = Array.from(document.querySelectorAll('#purchaseOrderItems .purchase-order-item-row'), row => ({
+        inventoryId: row.querySelector('.po-item-inventory').value,
+        orderedQty: row.querySelector('.po-item-qty').value,
+        unitCost: row.querySelector('.po-item-cost').value
+      }));
+      items.push({ inventoryId: '', orderedQty: '', unitCost: '' });
+      renderPurchaseOrderItems(items);
+    });
+    document.getElementById('purchaseOrderItems').addEventListener('click', e => {
+      const removeButton = e.target.closest('.po-item-remove');
+      if (!removeButton) return;
+      removeButton.closest('.purchase-order-item-row').remove();
+    });
+    document.getElementById('purchaseOrderItems').addEventListener('change', e => {
+      const select = e.target.closest('.po-item-inventory');
+      if (!select) return;
+      const inventoryItem = getInventory().find(item => item.id === select.value);
+      const row = select.closest('.purchase-order-item-row');
+      row.querySelector('.po-item-unit').textContent = inventoryItem?.unit || 'Unit';
+      const costInput = row.querySelector('.po-item-cost');
+      if (!costInput.value) costInput.value = inventoryItem ? Number(inventoryItem.lastUnitCost ?? inventoryItem.cost ?? 0) : '';
+    });
+    document.getElementById('purchaseOrderForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (!['admin', 'manager'].includes(state.role)) return;
+      savePurchaseOrder(e.submitter?.dataset.poAction || 'draft');
+    });
+    document.getElementById('poStatusFilter').addEventListener('change', renderPurchaseOrders);
+    document.getElementById('purchaseOrdersTableBody').addEventListener('click', e => {
+      if (!['admin', 'manager'].includes(state.role)) return;
+      const button = e.target.closest('button[data-id]');
+      if (!button) return;
+      const order = getPurchaseOrders().find(item => item.id === button.dataset.id);
+      if (!order) return;
+      if (button.classList.contains('po-edit-btn') && order) {
+        openPurchaseOrderModal([], order);
+      } else if (button.classList.contains('po-submit-btn')) {
+        submitPurchaseOrderForApproval(button.dataset.id);
+      } else if (button.classList.contains('po-issue-btn')) {
+        issuePurchaseOrder(button.dataset.id);
+      } else if (button.classList.contains('po-reject-btn')) {
+        rejectPurchaseOrder(button.dataset.id);
+      } else if (button.classList.contains('po-cancel-btn')) {
+        cancelPurchaseOrder(button.dataset.id);
+      } else if (button.classList.contains('po-receive-btn')) {
+        switchPortalTab('inventory');
+        switchInventorySubtab('grn');
+        openGoodsReceivedModal(button.dataset.id);
+      }
+    });
+
+    document.getElementById('createDirectGrnBtn').addEventListener('click', () => openGoodsReceivedModal());
+    document.getElementById('addDirectGrnItemBtn').addEventListener('click', () => {
+      if (document.getElementById('goodsReceivedPoId').value) return;
+      document.getElementById('goodsReceivedItems').insertAdjacentHTML('beforeend', renderDirectGrnItemRow());
+    });
+    document.getElementById('cancelGoodsReceivedModal').addEventListener('click', () => {
+      state.activeGrnPurchaseOrderId = null;
+      document.getElementById('goodsReceivedModal').classList.add('hidden');
+    });
+    document.getElementById('goodsReceivedItems').addEventListener('click', e => {
+      const removeButton = e.target.closest('.grn-item-remove');
+      if (removeButton) removeButton.closest('.grn-item-row').remove();
+    });
+    document.getElementById('goodsReceivedItems').addEventListener('input', e => {
+      const row = e.target.closest('.grn-item-row');
+      if (row && e.target.classList.contains('grn-unit-cost')) updateGrnVariance(row);
+    });
+    document.getElementById('goodsReceivedItems').addEventListener('change', e => {
+      const select = e.target.closest('.grn-inventory-select');
+      if (!select) return;
+      const row = select.closest('.grn-item-row');
+      const inventoryItem = getInventory().find(item => item.id === select.value);
+      const referenceCost = Number(inventoryItem?.lastUnitCost ?? inventoryItem?.cost ?? 0);
+      row.dataset.unit = inventoryItem?.unit || '';
+      row.dataset.referenceCost = String(referenceCost);
+      const costInput = row.querySelector('.grn-unit-cost');
+      costInput.value = inventoryItem ? String(referenceCost) : '';
+      updateGrnVariance(row);
+    });
+    document.getElementById('goodsReceivedForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (!['admin', 'sales', 'manager'].includes(state.role)) return;
+      const payload = collectGoodsReceivedSubmission();
+      if (!payload) return;
+      if (state.role === 'sales') {
+        requestManagementApproval({ type: 'submit-grn', payload });
+      } else {
+        submitGoodsReceivedNote(payload);
+      }
+    });
+    document.getElementById('goodsReceivedTableBody').addEventListener('click', e => {
+      if (state.role !== 'admin') return;
+      const button = e.target.closest('.grn-adjust-btn');
+      if (button) openGrnAdjustment(button.dataset.id);
+    });
+    document.getElementById('cancelGrnAdjustment').addEventListener('click', () => {
+      document.getElementById('grnAdjustmentModal').classList.add('hidden');
+    });
+    document.getElementById('grnAdjustmentForm').addEventListener('submit', e => {
+      e.preventDefault();
+      saveGrnAdjustment();
     });
 
     // Orders table (Admin)
@@ -2495,8 +4096,8 @@
         showToast('Provide a valid Admin ID and 6+ char password.');
         return;
       }
-      if (accounts.salesUsers.some(u => u.id === newId)) {
-        showToast('Admin ID cannot match an existing Salesperson ID.');
+      if (accounts.salesUsers.some(u => u.id === newId) || accounts.managerUsers.some(u => u.id === newId)) {
+        showToast('Admin ID cannot match another staff ID.');
         return;
       }
       accounts.admin = { id: newId, passHash: hashPass(newPass) };
@@ -2521,8 +4122,8 @@
         showToast('Provide a Sales ID and 4+ char password.');
         return;
       }
-      if (salesId === accounts.admin.id) {
-        showToast('Sales ID cannot match the Admin ID.');
+      if (salesId === accounts.admin.id || accounts.managerUsers.some(user => user.id === salesId)) {
+        showToast('Sales ID cannot match another staff ID.');
         return;
       }
 
@@ -2560,6 +4161,56 @@
         writeStorage(STORAGE_KEYS.accounts, accounts);
         renderSalesAccounts();
         showToast(`Sales ID "${delBtn.dataset.id}" removed.`);
+      }
+    });
+
+    document.getElementById('addManagerForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (state.role !== 'admin') return;
+      const accounts = getAccountsConfig();
+      const managerId = document.getElementById('newManagerId').value.trim();
+      const managerPass = document.getElementById('newManagerPass').value;
+      if (!managerId || managerPass.length < 4) {
+        showToast('Provide a Manager ID and 4+ char password.');
+        return;
+      }
+      if (managerId === accounts.admin.id || accounts.salesUsers.some(user => user.id === managerId)) {
+        showToast('Manager ID cannot match another staff ID.');
+        return;
+      }
+      const existing = accounts.managerUsers.find(user => user.id === managerId);
+      if (existing) {
+        existing.passHash = hashPass(managerPass);
+        existing.active = true;
+      } else {
+        accounts.managerUsers.push({ id: managerId, passHash: hashPass(managerPass), active: true });
+      }
+      writeStorage(STORAGE_KEYS.accounts, accounts);
+      document.getElementById('addManagerForm').reset();
+      renderManagerAccounts();
+      showToast(existing ? `Manager ID "${managerId}" password updated.` : `Manager ID "${managerId}" created.`);
+    });
+
+    document.getElementById('managerAccountsList').addEventListener('click', e => {
+      if (state.role !== 'admin') return;
+      const accounts = getAccountsConfig();
+      const toggleButton = e.target.closest('.manager-toggle-btn');
+      if (toggleButton) {
+        const user = accounts.managerUsers.find(item => item.id === toggleButton.dataset.id);
+        if (user) {
+          user.active = user.active === false;
+          writeStorage(STORAGE_KEYS.accounts, accounts);
+          renderManagerAccounts();
+          showToast(`Manager ID "${user.id}" ${user.active ? 'enabled' : 'disabled'}.`);
+        }
+        return;
+      }
+      const deleteButton = e.target.closest('.manager-del-btn');
+      if (deleteButton) {
+        accounts.managerUsers = accounts.managerUsers.filter(item => item.id !== deleteButton.dataset.id);
+        writeStorage(STORAGE_KEYS.accounts, accounts);
+        renderManagerAccounts();
+        showToast(`Manager ID "${deleteButton.dataset.id}" removed.`);
       }
     });
 
@@ -2610,7 +4261,11 @@
         orders: getOrders(),
         auditLog: getAuditEvents(),
         settings: getBillingSettings(),
-        menuData: getCurrentMenuData()
+        menuData: getCurrentMenuData(),
+        vendors: getVendors(),
+        purchaseOrders: getPurchaseOrders(),
+        goodsReceivedNotes: getGoodsReceivedNotes(),
+        stockLedger: getStockLedger()
       };
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -2635,6 +4290,10 @@
           if (Array.isArray(data.auditLog)) writeStorage(STORAGE_KEYS.audit, data.auditLog);
           if (data.settings && typeof data.settings === 'object') writeStorage(STORAGE_KEYS.settings, data.settings);
           if (Array.isArray(data.menuData) && data.menuData.length && window.RihlaMenu) window.RihlaMenu.save(data.menuData);
+          writeStorage(STORAGE_KEYS.vendors, Array.isArray(data.vendors) ? data.vendors : []);
+          writeStorage(STORAGE_KEYS.purchaseOrders, Array.isArray(data.purchaseOrders) ? data.purchaseOrders : []);
+          writeStorage(STORAGE_KEYS.goodsReceivedNotes, Array.isArray(data.goodsReceivedNotes) ? data.goodsReceivedNotes : []);
+          writeStorage(STORAGE_KEYS.stockLedger, Array.isArray(data.stockLedger) ? data.stockLedger : []);
           initWorkspace();
           showToast('Backup restored.');
         } catch {
@@ -2646,7 +4305,17 @@
     });
 
     window.addEventListener('storage', e => {
-      if (e.key === STORAGE_KEYS.inventory) renderInventory();
+      if (e.key === STORAGE_KEYS.inventory) {
+        renderInventory();
+      }
+      if (e.key === STORAGE_KEYS.vendors) {
+        renderVendors();
+        renderPurchaseOrders();
+        renderGoodsReceivedNotes();
+      }
+      if (e.key === STORAGE_KEYS.purchaseOrders) renderPurchaseOrders();
+      if (e.key === STORAGE_KEYS.goodsReceivedNotes) renderGoodsReceivedNotes();
+      if (e.key === STORAGE_KEYS.stockLedger) renderStockLedger();
     });
   }
 
@@ -2658,7 +4327,8 @@
       const accounts = getAccountsConfig();
       const validAdmin = parsed.role === 'admin' && parsed.staffId === accounts.admin.id;
       const validSales = parsed.role === 'sales' && accounts.salesUsers.some(u => u.active !== false && u.id === parsed.staffId);
-      if (validAdmin || validSales) {
+      const validManager = parsed.role === 'manager' && accounts.managerUsers.some(u => u.active !== false && u.id === parsed.staffId);
+      if (validAdmin || validSales || validManager) {
         unlockApp(parsed.staffId, parsed.role);
       }
     }

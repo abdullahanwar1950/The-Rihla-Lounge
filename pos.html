@@ -102,13 +102,13 @@
 
         <!-- PORTAL TABS -->
         <nav class="flex items-center gap-1.5 overflow-x-auto py-1" aria-label="Portal sections">
-          <button type="button" class="pos-nav-tab active px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-gold-500/40 bg-gold-500/15 text-gold-400" data-tab="pos">
+          <button type="button" class="pos-nav-tab active px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-gold-500/40 bg-gold-500/15 text-gold-400" data-tab="pos" data-sales-only="true">
             <span class="iconify" data-icon="lucide:shopping-bag" data-width="14"></span> POS
           </button>
-          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="daily">
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="daily" data-sales-only="true">
             <span class="iconify" data-icon="lucide:bar-chart-3" data-width="14"></span> Report
           </button>
-          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="inventory" data-admin-only="true">
+          <button type="button" class="pos-nav-tab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider font-medium flex items-center gap-1.5 border border-white/10 text-neutral-400 hover:text-white" data-tab="inventory">
             <span class="iconify" data-icon="lucide:boxes" data-width="14"></span> Inventory
             <span id="lowStockBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 font-semibold">0</span>
           </button>
@@ -304,8 +304,8 @@
         <div data-admin-only="true" class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
           <div class="p-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-display text-base font-semibold text-white">Removed Items &amp; Voided Orders</h3>
-              <p class="text-xs text-neutral-500 mt-0.5">Successful actions for the selected report period.</p>
+              <h3 class="font-display text-base font-semibold text-white">POS &amp; Purchasing Activity</h3>
+              <p class="text-xs text-neutral-500 mt-0.5">Sales changes, PO approvals/cancellations, receiving, and stock corrections for the selected period.</p>
             </div>
             <div class="text-right">
               <span id="adminActivityCount" class="block text-xs text-neutral-300">0 actions</span>
@@ -332,7 +332,20 @@
 
       <!-- TAB 2: INVENTORY -->
       <section id="tab-inventory" class="pos-tab-panel hidden space-y-6">
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <nav id="inventorySubnav" class="flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-dark-400/70 p-3" aria-label="Inventory sections">
+          <button type="button" class="inventory-subtab active px-3.5 py-2 rounded-full text-xs uppercase tracking-wider border border-gold-500/40 bg-gold-500/15 text-gold-400" data-inventory-tab="stock" data-admin-only="true">Current Stock</button>
+          <button type="button" class="inventory-subtab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider border border-white/10 text-neutral-400" data-inventory-tab="stock-ledger" data-admin-only="true">Stock Ledger</button>
+          <button type="button" class="inventory-subtab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider border border-white/10 text-neutral-400" data-inventory-tab="purchase-orders" data-procurement-access="true">Purchase Orders</button>
+          <button type="button" class="inventory-subtab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider border border-white/10 text-neutral-400" data-inventory-tab="grn">GRN / Receiving</button>
+          <button type="button" class="inventory-subtab px-3.5 py-2 rounded-full text-xs uppercase tracking-wider border border-white/10 text-neutral-400" data-inventory-tab="vendors" data-admin-only="true">Vendors</button>
+        </nav>
+
+        <div id="inventory-panel-stock" class="inventory-subpanel space-y-6">
+        <div class="flex items-start gap-2 rounded-xl border border-blue-400/20 bg-blue-400/5 px-4 py-3 text-xs text-blue-100">
+          <span class="iconify mt-0.5 text-blue-300" data-icon="lucide:lock-keyhole" data-width="15"></span>
+          <p><strong>Current stock is locked.</strong> Sales, voids, GRNs, and audited stock adjustments update balances automatically. Use the Stock Ledger to trace every movement.</p>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
             <span class="text-[11px] uppercase tracking-wider text-neutral-500">Total Stock Items</span>
             <p id="invStatTotal" class="font-display text-2xl font-semibold text-white mt-1">0</p>
@@ -344,6 +357,10 @@
           <div class="rounded-2xl border border-red-500/20 bg-red-500/5 p-4">
             <span class="text-[11px] uppercase tracking-wider text-red-300/80">Out of Stock</span>
             <p id="invStatOut" class="font-display text-2xl font-semibold text-red-300 mt-1">0</p>
+          </div>
+          <div class="rounded-2xl border border-red-500/40 bg-red-500/10 p-4">
+            <span class="text-[11px] uppercase tracking-wider text-red-300/90">Negative Stock</span>
+            <p id="invStatNegative" class="font-display text-2xl font-semibold text-red-300 mt-1">0</p>
           </div>
           <div class="rounded-2xl border border-gold-500/20 bg-gold-500/5 p-4">
             <span class="text-[11px] uppercase tracking-wider text-gold-400/80">Est. Stock Value</span>
@@ -382,15 +399,110 @@
                 <tr>
                   <th class="py-3.5 px-4">Item</th>
                   <th class="py-3.5 px-4">Category</th>
-                  <th class="py-3.5 px-4">Stock Level</th>
-                  <th class="py-3.5 px-4">Min Alert</th>
-                  <th class="py-3.5 px-4">Unit Cost</th>
+                  <th class="py-3.5 px-4">Current Stock</th>
+                  <th class="py-3.5 px-4">Low-Stock Threshold</th>
+                  <th class="py-3.5 px-4">Last Unit Cost</th>
                   <th class="py-3.5 px-4">Status</th>
                   <th class="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="inventoryTableBody" class="divide-y divide-white/5"></tbody>
             </table>
+          </div>
+        </div>
+        </div>
+
+        <div id="inventory-panel-stock-ledger" class="inventory-subpanel hidden space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 class="font-display text-xl font-semibold text-white">Stock Ledger</h2>
+              <p class="text-xs text-neutral-500 mt-1">Append-only transaction history, including negative-balance movements.</p>
+            </div>
+            <label class="text-xs text-neutral-400">Inventory Item
+              <select id="stockLedgerItemFilter" class="mt-1 px-3 py-2 rounded-lg text-xs [color-scheme:dark]">
+                <option value="">All items</option>
+              </select>
+            </label>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                  <tr><th class="py-3 px-4">Date / Time</th><th class="py-3 px-4">Item</th><th class="py-3 px-4">Transaction</th><th class="py-3 px-4">Reference</th><th class="py-3 px-4">Change</th><th class="py-3 px-4">Balance Before</th><th class="py-3 px-4">Balance After</th><th class="py-3 px-4">Staff</th><th class="py-3 px-4">Note</th></tr>
+                </thead>
+                <tbody id="stockLedgerTableBody" class="divide-y divide-white/5"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="inventory-panel-purchase-orders" class="inventory-subpanel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-display text-xl font-semibold text-white">Purchase Orders</h2>
+              <p class="text-xs text-neutral-500 mt-1">Managers submit POs for Admin approval. Do not purchase until a PO is approved and issued.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="reorderLowStockBtn" class="btn-outline-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider">Reorder Low &amp; Negative Stock</button>
+              <button type="button" id="createPurchaseOrderBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider">Create Purchase Order</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="poStatusFilter" class="text-xs text-neutral-400">Status</label>
+            <select id="poStatusFilter" class="px-3 py-2 rounded-lg text-xs [color-scheme:dark]">
+              <option value="all">All statuses</option><option value="draft">Draft</option><option value="pending_approval">Pending Admin Approval</option><option value="issued">Issued / Approved</option><option value="partially_received">Partially received</option><option value="received">Received</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                  <tr><th class="py-3 px-4">PO #</th><th class="py-3 px-4">Vendor</th><th class="py-3 px-4">Created</th><th class="py-3 px-4">Expected</th><th class="py-3 px-4">Status</th><th class="py-3 px-4">Ordered Value</th><th class="py-3 px-4 text-right">Actions</th></tr>
+                </thead>
+                <tbody id="purchaseOrdersTableBody" class="divide-y divide-white/5"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="inventory-panel-grn" class="inventory-subpanel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-display text-xl font-semibold text-white">GRN / Receiving</h2>
+              <p class="text-xs text-neutral-500 mt-1">Record accepted and rejected quantities. Only accepted goods increase stock.</p>
+              <p data-manager-only="true" class="text-xs text-amber-300 mt-1">Managers may receive goods only against an Admin-approved PO. Direct purchases are restricted to Admin.</p>
+            </div>
+            <button type="button" id="createDirectGrnBtn" data-admin-or-sales="true" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider">Direct / Emergency Buy</button>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                  <tr><th class="py-3 px-4">GRN #</th><th class="py-3 px-4">Received</th><th class="py-3 px-4">Vendor</th><th class="py-3 px-4">Source</th><th class="py-3 px-4">Accepted / Rejected</th><th class="py-3 px-4">Accepted Spend</th><th class="py-3 px-4 text-right">Actions</th></tr>
+                </thead>
+                <tbody id="goodsReceivedTableBody" class="divide-y divide-white/5"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="inventory-panel-vendors" class="inventory-subpanel hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-display text-xl font-semibold text-white">Vendors</h2>
+              <p class="text-xs text-neutral-500 mt-1">Maintain vendor contacts used on purchase orders and receiving notes.</p>
+            </div>
+            <button type="button" id="addVendorBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider">Add Vendor</button>
+          </div>
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-white/10 text-[11px] uppercase tracking-wider text-neutral-500 bg-dark-500/60">
+                  <tr><th class="py-3 px-4">Vendor</th><th class="py-3 px-4">Contact</th><th class="py-3 px-4">Phone</th><th class="py-3 px-4">Category</th><th class="py-3 px-4 text-right">Actions</th></tr>
+                </thead>
+                <tbody id="vendorsTableBody" class="divide-y divide-white/5"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
@@ -452,7 +564,7 @@
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <h2 class="font-display text-2xl font-semibold text-white">Menu &amp; Pricing Manager</h2>
-            <p class="text-xs text-neutral-500 mt-0.5">Add, edit, or remove menu items and prices. Changes apply immediately to the POS menu.</p>
+            <p class="text-xs text-neutral-500 mt-0.5">Manage menu items, prices, and linked recipes here. Recipes determine which inventory ingredients are deducted when dishes sell.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="menuExportExcelBtn" class="btn-outline-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
@@ -531,6 +643,17 @@
           </div>
 
           <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
+            <h2 class="font-display text-xl font-semibold text-white mb-1">Manager Accounts</h2>
+            <p class="text-xs text-neutral-500 mb-4">Managers can prepare purchase orders and receive goods against Admin-approved POs. They cannot approve purchases or manage vendors.</p>
+            <form id="addManagerForm" class="grid sm:grid-cols-3 gap-2.5 mb-4">
+              <input id="newManagerId" type="text" required placeholder="Manager ID" class="px-3.5 py-2 rounded-xl text-xs">
+              <input id="newManagerPass" type="password" minlength="4" required placeholder="Password (4+ chars)" class="px-3.5 py-2 rounded-xl text-xs">
+              <button type="submit" class="btn-outline-gold px-4 py-2 rounded-xl text-xs uppercase tracking-wider whitespace-nowrap">Add / Update</button>
+            </form>
+            <div id="managerAccountsList" class="space-y-2"></div>
+          </div>
+
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
             <h2 class="font-display text-xl font-semibold text-white mb-1">Management Approval Password</h2>
             <p class="text-xs text-neutral-500 mb-3">Salespeople must enter this password to remove cart items or void completed orders.</p>
             <p id="managementPasswordStatus" class="text-xs text-neutral-400 mb-4" aria-live="polite">Not configured.</p>
@@ -570,7 +693,7 @@
 
           <div class="rounded-2xl border border-gold-500/20 bg-dark-400/70 p-6">
             <h2 class="font-display text-xl font-semibold text-white mb-1">Full Data Export &amp; Backup</h2>
-            <p class="text-xs text-neutral-500 mb-4">Download all orders, item breakdowns, sales-by-staff summary, and inventory as a multi-sheet Excel workbook, or back up your data and approval activity as JSON.</p>
+            <p class="text-xs text-neutral-500 mb-4">Download sales, inventory, purchase orders, goods received, vendor spend, price variances, and activity as a multi-sheet Excel workbook, or back up all POS data as JSON.</p>
             <div class="flex flex-wrap gap-3">
               <button type="button" id="settingsExportExcelBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
                 <span class="iconify" data-icon="lucide:file-spreadsheet" data-width="14"></span> Download Excel (.xlsx)
@@ -703,23 +826,166 @@
             </select>
           </div>
         </div>
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="invItemQty" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Quantity</label>
-            <input id="invItemQty" type="number" min="0" step="0.5" required class="w-full px-3 py-2.5 rounded-xl text-sm">
+            <label for="invItemQty" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Current Stock · Locked</label>
+            <input id="invItemQty" type="number" step="any" readonly aria-readonly="true" class="w-full px-3 py-2.5 rounded-xl text-sm cursor-not-allowed opacity-70">
           </div>
           <div>
-            <label for="invItemMin" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Min Alert</label>
+            <label for="invItemMin" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Low-Stock Threshold</label>
             <input id="invItemMin" type="number" min="0" step="0.5" required class="w-full px-3 py-2.5 rounded-xl text-sm">
           </div>
-          <div>
-            <label for="invItemCost" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Cost / Unit (৳)</label>
-            <input id="invItemCost" type="number" min="0" step="1" required class="w-full px-3 py-2.5 rounded-xl text-sm">
+          <div class="col-span-2">
+            <label for="invItemCost" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Weighted Average Cost · GRN Updated</label>
+            <input id="invItemCost" type="number" step="any" readonly aria-readonly="true" class="w-full px-3 py-2.5 rounded-xl text-sm cursor-not-allowed opacity-70">
           </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" id="cancelInventoryModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
           <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VENDOR -->
+  <div id="vendorModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="vendorModalTitle" class="font-display text-xl font-semibold text-white mb-4">Add Vendor</h3>
+      <form id="vendorForm" class="space-y-4">
+        <input type="hidden" id="vendorEditId">
+        <div>
+          <label for="vendorName" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Vendor Name</label>
+          <input id="vendorName" type="text" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label for="vendorContact" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Contact Person</label>
+            <input id="vendorContact" type="text" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label for="vendorPhone" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Phone</label>
+            <input id="vendorPhone" type="tel" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+        <div>
+          <label for="vendorCategory" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Category</label>
+          <input id="vendorCategory" type="text" placeholder="e.g. Meat &amp; Poultry" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="vendorNotes" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Notes</label>
+          <textarea id="vendorNotes" rows="2" class="w-full px-4 py-2.5 rounded-xl text-sm"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancelVendorModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Vendor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PURCHASE ORDER -->
+  <div id="purchaseOrderModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="purchaseOrderModalTitle" class="font-display text-xl font-semibold text-white mb-4">Create Purchase Order</h3>
+      <form id="purchaseOrderForm" class="space-y-4">
+        <input type="hidden" id="purchaseOrderEditId">
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label for="purchaseOrderVendor" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Vendor</label>
+            <select id="purchaseOrderVendor" required class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]"></select>
+          </div>
+          <div>
+            <label for="purchaseOrderExpectedDate" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Expected Date</label>
+            <input id="purchaseOrderExpectedDate" type="date" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <label class="block text-xs uppercase tracking-widest text-neutral-500">Order Items</label>
+            <button type="button" id="addPurchaseOrderItemBtn" class="text-xs text-gold-400 hover:underline">Add Item</button>
+          </div>
+          <div id="purchaseOrderItems" class="space-y-2"></div>
+        </div>
+        <div>
+          <label for="purchaseOrderNotes" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Notes</label>
+          <textarea id="purchaseOrderNotes" rows="2" class="w-full px-4 py-2.5 rounded-xl text-sm"></textarea>
+        </div>
+        <p id="purchaseOrderFormHint" class="text-[11px] text-neutral-500"></p>
+        <div class="flex flex-wrap justify-end gap-2 pt-2">
+          <button type="button" id="cancelPurchaseOrderModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Close</button>
+          <button type="submit" data-po-action="draft" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-300">Save Draft</button>
+          <button type="submit" data-po-action="issue" data-admin-only="true" class="btn-gold px-5 py-2 rounded-xl text-xs">Issue / Approve PO</button>
+          <button type="submit" data-po-action="submit" data-manager-only="true" class="btn-gold px-5 py-2 rounded-xl text-xs">Submit for Admin Approval</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GOODS RECEIVED NOTE -->
+  <div id="goodsReceivedModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="goodsReceivedModalTitle" class="font-display text-xl font-semibold text-white mb-1">Receive Goods</h3>
+      <p id="goodsReceivedModalHint" class="text-xs text-neutral-500 mb-4"></p>
+      <form id="goodsReceivedForm" class="space-y-4">
+        <input type="hidden" id="goodsReceivedPoId">
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label for="goodsReceivedVendor" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Vendor</label>
+            <select id="goodsReceivedVendor" required class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]"></select>
+          </div>
+          <div>
+            <label for="goodsReceivedInvoice" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Invoice / Receipt Reference</label>
+            <input id="goodsReceivedInvoice" type="text" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <label class="block text-xs uppercase tracking-widest text-neutral-500">Received Items</label>
+          <button type="button" id="addDirectGrnItemBtn" class="hidden text-xs text-gold-400 hover:underline">Add Item</button>
+        </div>
+        <div id="goodsReceivedItems" class="space-y-3"></div>
+        <div>
+          <label for="goodsReceivedNotes" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Receiving Notes</label>
+          <textarea id="goodsReceivedNotes" rows="2" class="w-full px-4 py-2.5 rounded-xl text-sm"></textarea>
+        </div>
+        <p id="goodsReceivedFormError" class="hidden text-xs text-red-400" role="alert"></p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancelGoodsReceivedModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" id="submitGoodsReceivedBtn" class="btn-gold px-5 py-2 rounded-xl text-xs">Submit GRN</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GRN STOCK ADJUSTMENT -->
+  <div id="grnAdjustmentModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 class="font-display text-xl font-semibold text-white mb-2">Stock Adjustment</h3>
+      <p id="grnAdjustmentReference" class="text-xs text-neutral-500 mb-4"></p>
+      <form id="grnAdjustmentForm" class="space-y-4">
+        <input type="hidden" id="grnAdjustmentId">
+        <div>
+          <label for="grnAdjustmentItem" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Inventory Item</label>
+          <select id="grnAdjustmentItem" required class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]"></select>
+        </div>
+        <div>
+          <label for="grnAdjustmentType" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Transaction Type</label>
+          <select id="grnAdjustmentType" required class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+            <option value="correction">Stock correction (signed)</option>
+            <option value="wastage">Wastage (deduction only)</option>
+          </select>
+        </div>
+        <div>
+          <label for="grnAdjustmentQty" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Quantity Change</label>
+          <input id="grnAdjustmentQty" type="number" step="any" required placeholder="Use a negative value to remove stock" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="grnAdjustmentReason" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Reason</label>
+          <textarea id="grnAdjustmentReason" rows="2" required class="w-full px-4 py-2.5 rounded-xl text-sm"></textarea>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelGrnAdjustment" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Record Adjustment</button>
         </div>
       </form>
     </div>
