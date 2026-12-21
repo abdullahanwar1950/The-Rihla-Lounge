@@ -318,6 +318,44 @@
           </div>
         </div>
 
+        <section data-sales-role-only="true" class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4" aria-labelledby="salesPerformanceTitle">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 id="salesPerformanceTitle" class="font-display text-lg font-semibold text-white">Your Monthly Sales Performance</h3>
+              <p id="salesPerformanceSubtitle" class="text-xs text-neutral-500 mt-1">This month to date compared with the same dates last month.</p>
+            </div>
+            <span id="salesPerformanceRange" class="text-xs text-neutral-400"></span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="rounded-xl border border-gold-500/20 bg-gold-500/5 p-4">
+              <span id="salesCurrentPeriodLabel" class="text-[10px] uppercase tracking-wider text-gold-400/80">This month</span>
+              <p id="salesCurrentPeriodTotal" class="font-display text-xl font-semibold text-gold-400 mt-1">৳ 0</p>
+              <p id="salesCurrentPeriodOrders" class="text-[11px] text-neutral-500 mt-1">0 orders</p>
+            </div>
+            <div class="rounded-xl border border-white/10 bg-dark-500/60 p-4">
+              <span id="salesPreviousPeriodLabel" class="text-[10px] uppercase tracking-wider text-neutral-400">Same period last month</span>
+              <p id="salesPreviousPeriodTotal" class="font-display text-xl font-semibold text-white mt-1">৳ 0</p>
+              <p id="salesPreviousPeriodOrders" class="text-[11px] text-neutral-500 mt-1">0 orders</p>
+            </div>
+            <div class="rounded-xl border border-white/10 bg-dark-500/60 p-4">
+              <span class="text-[10px] uppercase tracking-wider text-neutral-400">Change vs. last month</span>
+              <p id="salesPeriodChange" class="font-display text-xl font-semibold text-white mt-1">—</p>
+              <p id="salesPeriodChangeNote" class="text-[11px] text-neutral-500 mt-1">Sales comparison</p>
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-3">
+              <h4 class="text-xs font-medium text-neutral-300">Daily sales · Last 30 days</h4>
+              <span id="salesTrendChartRange" class="text-[10px] text-neutral-500"></span>
+            </div>
+            <div id="salesTrendBars" class="grid grid-cols-[repeat(30,minmax(0,1fr))] gap-1 items-end h-28" role="img" aria-label="Daily sales trend for the last 30 days"></div>
+            <div class="flex justify-between text-[10px] text-neutral-500 mt-2">
+              <span>30 days ago</span>
+              <span>Today</span>
+            </div>
+          </div>
+        </section>
+
         <!-- ADMIN ANALYTICS: BASIC (DAILY PULSE) -->
         <div data-admin-only="true" id="analytics-panel-basic" class="analytics-subpanel space-y-6">
           <!-- A. Sales Trend Analysis -->

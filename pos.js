@@ -3027,6 +3027,101 @@
     }).join('');
   }
 
+  function renderSalesPerformance() {
+    if (state.role !== 'sales') return;
+
+    const today = new Date();
+    const todayKey = getLocalDateKey(today);
+    const currentStart = getLocalDateKey(new Date(today.getFullYear(), today.getMonth(), 1));
+    const elapsedDays = today.getDate();
+    const previousMonthDays = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+    const comparisonDays = Math.min(elapsedDays, previousMonthDays);
+    const previousStart = getLocalDateKey(new Date(today.getFullYear(), today.getMonth() - 1, 1));
+    const previousEnd = getLocalDateKey(new Date(today.getFullYear(), today.getMonth() - 1, comparisonDays));
+    const scopedOrders = getOrders()
+    .filter(order => order.soldBy === state.staffId && order.status !== 'voided' && order.createdAt)
+    .map(order => ({
+      date: getLocalDateKey(order.createdAt),
+      total: Math.max(0, Number(order.total || 0) - Number(order.refundedAmount || 0))
+    }));
+
+    const summarize = (start, end) => scopedOrders.reduce((summary, order) => {
+    if (order.date >= start && order.date <= end && order.total > 0) {
+      summary.total += order.total;
+      summary.orders += 1;
+    }
+    return summary;
+    }, { total: 0, orders: 0 });
+
+    const current = summarize(currentStart, todayKey);
+    const previous = summarize(previousStart, previousEnd);
+    const formatShortDate = dateKey => new Date(`${dateKey}T12:00:00`).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric'
+    });
+
+    document.getElementById('salesCurrentPeriodLabel').textContent =
+    `${today.toLocaleDateString(undefined, { month: 'long' })} to date`;
+    document.getElementById('salesCurrentPeriodTotal').textContent = formatMoney(current.total);
+    document.getElementById('salesCurrentPeriodOrders').textContent =
+    `${current.orders} ${current.orders === 1 ? 'order' : 'orders'}`;
+    document.getElementById('salesPreviousPeriodLabel').textContent =
+    `Same dates · ${new Date(today.getFullYear(), today.getMonth() - 1, 1).toLocaleDateString(undefined, { month: 'long' })}`;
+    document.getElementById('salesPreviousPeriodTotal').textContent = formatMoney(previous.total);
+    document.getElementById('salesPreviousPeriodOrders').textContent =
+    `${previous.orders} ${previous.orders === 1 ? 'order' : 'orders'}`;
+
+    const changeEl = document.getElementById('salesPeriodChange');
+    const changeNoteEl = document.getElementById('salesPeriodChangeNote');
+    changeEl.classList.remove('text-emerald-300', 'text-red-300', 'text-white');
+    if (previous.total > 0) {
+    const changePct = ((current.total - previous.total) / previous.total) * 100;
+    const difference = current.total - previous.total;
+    changeEl.textContent = `${changePct > 0 ? '+' : ''}${changePct.toFixed(1)}%`;
+    changeEl.classList.add(changePct > 0 ? 'text-emerald-300' : changePct < 0 ? 'text-red-300' : 'text-white');
+    changeNoteEl.textContent = `${difference >= 0 ? '+' : '-'}${formatMoney(Math.abs(difference))} vs. last month`;
+    } else if (current.total > 0) {
+    changeEl.textContent = 'New sales';
+    changeEl.classList.add('text-emerald-300');
+    changeNoteEl.textContent = 'No sales in the comparison period';
+    } else {
+    changeEl.textContent = '—';
+    changeEl.classList.add('text-white');
+    changeNoteEl.textContent = 'No sales in either period';
+    }
+
+    const chartEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const chartStart = new Date(chartEnd);
+    chartStart.setDate(chartStart.getDate() - 29);
+    const chartStartKey = getLocalDateKey(chartStart);
+    const dailyTotals = new Map();
+    scopedOrders.forEach(order => {
+    if (order.date >= chartStartKey && order.date <= todayKey) {
+      dailyTotals.set(order.date, (dailyTotals.get(order.date) || 0) + order.total);
+    }
+    });
+
+    const days = [];
+    for (let offset = 0; offset < 30; offset += 1) {
+    const day = new Date(chartStart);
+    day.setDate(chartStart.getDate() + offset);
+    const date = getLocalDateKey(day);
+    days.push({ date, total: dailyTotals.get(date) || 0 });
+    }
+    const maxDailyTotal = Math.max(0, ...days.map(day => day.total));
+    document.getElementById('salesTrendChartRange').textContent =
+    `${formatShortDate(chartStartKey)} – ${formatShortDate(todayKey)}`;
+    document.getElementById('salesPerformanceSubtitle').textContent =
+    `Compares this month's sales to the same number of days last month.`;
+    document.getElementById('salesPerformanceRange').textContent =
+    `${formatShortDate(currentStart)} – ${formatShortDate(todayKey)} vs. ${formatShortDate(previousStart)} – ${formatShortDate(previousEnd)}`;
+    document.getElementById('salesTrendBars').innerHTML = days.map(day => {
+    const height = maxDailyTotal ? Math.max(4, Math.round((day.total / maxDailyTotal) * 100)) : 2;
+    const opacity = day.total ? '1' : '0.25';
+    return `<span class="block w-full rounded-t bg-gold-400 hover:bg-gold-300 transition-colors" style="height:${height}%;opacity:${opacity}" title="${escapeHtml(formatShortDate(day.date))}: ${escapeHtml(formatMoney(day.total))}" aria-label="${escapeHtml(formatShortDate(day.date))}: ${escapeHtml(formatMoney(day.total))}"></span>`;
+    }).join('');
+  }
+
   function renderDailyReport() {
     const todayKey = getLocalDateKey();
     const startInput = document.getElementById('dailyRangeStart');
@@ -3073,6 +3168,7 @@
       .map(([method, amt]) => `<div class="flex justify-between gap-2"><span class="text-neutral-400">${escapeHtml(method)}</span><span class="font-medium text-white">${formatMoney(amt)}</span></div>`)
       .join('');
 
+    renderSalesPerformance();
     renderAuditReport();
     if (window.RihlaReportsUI) window.RihlaReportsUI.render();
 
