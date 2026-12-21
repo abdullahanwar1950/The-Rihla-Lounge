@@ -29,11 +29,21 @@
   <link rel="stylesheet" href="styles.css">
   <style>
     @media print {
+      @page { margin: 8mm; }
+      html, body { width: 100%; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
+      body > *:not(#receiptModal) { display: none !important; }
       body * { visibility: hidden !important; }
       #receiptModal, #receiptModal * { visibility: visible !important; }
-      #receiptModal { position: static !important; background: #fff !important; padding: 0 !important; }
-      #receiptPrintArea { background: #fff !important; color: #000 !important; border: none !important; box-shadow: none !important; max-width: 320px !important; margin: 0 auto !important; }
+      #receiptModal { position: static !important; display: block !important; background: #fff !important; padding: 0 !important; backdrop-filter: none !important; }
+      #receiptModal > div { width: 80mm !important; max-width: 80mm !important; max-height: none !important; overflow: visible !important; margin: 0 auto !important; padding: 4mm !important; border: none !important; border-radius: 0 !important; background: #fff !important; box-shadow: none !important; }
+      #receiptPrintArea { width: 100% !important; max-width: none !important; margin: 0 auto !important; background: #fff !important; color: #000 !important; border: none !important; box-shadow: none !important; font-size: 10pt !important; }
       #receiptPrintArea * { color: #000 !important; border-color: #ddd !important; }
+      #receiptPrintArea .text-xs { font-size: 10pt !important; }
+      #receiptPrintArea [class~="text-[11px]"] { font-size: 9pt !important; }
+      #receiptPrintArea .flex { display: flex !important; }
+      #receiptPrintArea .justify-between { justify-content: space-between !important; }
+      #receiptPrintArea .flex > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+      #receiptPrintArea .flex > span:last-child { flex-shrink: 0; }
       .no-print { display: none !important; }
     }
   </style>
