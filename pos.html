@@ -10,6 +10,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=DM+Sans:wght@300;400;500;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://code.iconify.design/3/3.1.0/iconify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -124,6 +127,10 @@
         </nav>
 
         <div class="flex items-center gap-2">
+          <div id="testSandboxControls" class="hidden flex items-center gap-1.5">
+            <span class="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] uppercase tracking-wider text-amber-300 font-semibold">Test Sandbox</span>
+            <button type="button" id="resetTestSandboxBtn" class="px-2.5 py-1 rounded-full border border-white/10 text-[11px] text-neutral-300 hover:text-gold-400 transition-colors">Reset Data</button>
+          </div>
           <span id="activeStaffBadge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.03] border border-white/10 text-xs text-neutral-400">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
             <span id="activeStaffName">admin</span>
@@ -169,10 +176,11 @@
           </div>
 
           <!-- Order Type & Table -->
-          <div class="grid grid-cols-3 gap-1.5 my-3 p-1 rounded-xl bg-dark-600/70 border border-white/5">
-            <button type="button" class="order-type-btn active py-1.5 rounded-lg text-xs font-medium bg-gold-500/20 text-gold-400" data-type="Dine-In">Dine-In</button>
-            <button type="button" class="order-type-btn py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white" data-type="Takeaway">Takeaway</button>
-            <button type="button" class="order-type-btn py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white" data-type="Delivery">Delivery</button>
+          <div class="grid grid-cols-4 gap-1.5 my-3 p-1 rounded-xl bg-dark-600/70 border border-white/5">
+            <button type="button" class="order-type-btn active py-1.5 rounded-lg text-[11px] font-medium bg-gold-500/20 text-gold-400" data-type="Dine-In">Dine-In</button>
+            <button type="button" class="order-type-btn py-1.5 rounded-lg text-[11px] font-medium text-neutral-400 hover:text-white" data-type="Takeaway">Takeaway</button>
+            <button type="button" class="order-type-btn py-1.5 rounded-lg text-[11px] font-medium text-neutral-400 hover:text-white" data-type="Delivery">Delivery</button>
+            <button type="button" class="order-type-btn py-1.5 rounded-lg text-[11px] font-medium text-neutral-400 hover:text-white" data-type="Third-Party">3rd-Party</button>
           </div>
           <div class="space-y-2 mb-3">
             <div class="flex gap-2">
@@ -228,35 +236,69 @@
         </aside>
       </section>
 
-      <!-- TAB 1B: DAILY SALES REPORT (SALESPERSON & ADMIN) -->
+      <!-- TAB 1B: REPORTS & TREND ANALYTICS (SALESPERSON SHIFT + ADMIN ANALYTICS) -->
       <section id="tab-daily" class="pos-tab-panel hidden space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 id="dailyReportTitle" class="font-display text-2xl font-semibold text-white">Daily Sales Report</h2>
+            <h2 id="dailyReportTitle" class="font-display text-2xl font-semibold text-white">Reports &amp; Trend Analytics</h2>
             <p id="dailyReportSubtitle" class="text-xs text-neutral-500 mt-0.5">Today's summary</p>
           </div>
-          <button type="button" id="dailyExportExcelBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
-            <span class="iconify" data-icon="lucide:file-spreadsheet" data-width="14"></span>
-            <span id="dailyExportExcelLabel">Download Daily Excel (.xlsx)</span>
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <span data-admin-only="true" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-dark-400/70 text-xs text-neutral-300">
+              <span class="iconify text-gold-400" data-icon="lucide:map-pin" data-width="13"></span> Uttara Sector 17 (Main Branch)
+            </span>
+            <button type="button" id="dailyExportExcelBtn" class="btn-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center gap-1.5">
+              <span class="iconify" data-icon="lucide:file-spreadsheet" data-width="14"></span>
+              <span id="dailyExportExcelLabel">Download Daily Excel (.xlsx)</span>
+            </button>
+          </div>
         </div>
 
-        <div data-admin-only="true" class="rounded-xl border border-white/10 bg-dark-400/70 p-3 flex flex-wrap items-end gap-3">
-          <label for="dailyRangeStart" class="text-[11px] uppercase tracking-wider text-neutral-400">
-            From
-            <input id="dailyRangeStart" type="date" class="mt-1 block rounded-lg border border-white/10 bg-dark-500 px-3 py-2 text-sm text-white">
-          </label>
-          <label for="dailyRangeEnd" class="text-[11px] uppercase tracking-wider text-neutral-400">
-            To
-            <input id="dailyRangeEnd" type="date" class="mt-1 block rounded-lg border border-white/10 bg-dark-500 px-3 py-2 text-sm text-white">
-          </label>
-          <button type="button" id="dailyApplyRangeBtn" class="btn-gold px-4 py-2 rounded-lg text-xs">Apply Range</button>
-          <button type="button" id="dailyTodayBtn" class="px-4 py-2 rounded-lg border border-white/10 text-xs text-neutral-300 hover:text-white">Today</button>
-          <button type="button" id="dailyAllTimeBtn" class="px-4 py-2 rounded-lg border border-white/10 text-xs text-neutral-300 hover:text-white">All Time</button>
-          <p id="dailyRangeError" class="hidden basis-full text-xs text-red-400" role="alert"></p>
+        <!-- ADMIN GLOBAL ANALYTICS FILTER BAR -->
+        <div data-admin-only="true" class="rounded-2xl border border-gold-500/20 bg-dark-400/80 p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <!-- Section Switcher: Basic vs Advanced -->
+            <div class="inline-flex p-1 rounded-xl bg-dark-600/80 border border-white/10">
+              <button type="button" class="analytics-view-btn active px-4 py-2 rounded-lg text-xs uppercase tracking-wider font-medium bg-gold-500/20 text-gold-400" data-analytics-view="basic">
+                Basic · Daily Pulse
+              </button>
+              <button type="button" class="analytics-view-btn px-4 py-2 rounded-lg text-xs uppercase tracking-wider font-medium text-neutral-400 hover:text-white" data-analytics-view="advanced">
+                Advanced · Growth &amp; Strategy
+              </button>
+            </div>
+
+            <!-- Compare Toggle -->
+            <label class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-white/10 bg-dark-500/70 text-xs text-neutral-200 cursor-pointer">
+              <input id="analyticsCompareToggle" type="checkbox" checked class="accent-amber-400">
+              <span>Compare to Previous Period</span>
+            </label>
+          </div>
+
+          <!-- Date Presets + Custom Range -->
+          <div class="flex flex-wrap items-end gap-2">
+            <button type="button" class="analytics-preset-btn active px-3.5 py-2 rounded-lg text-xs border border-gold-500/40 bg-gold-500/15 text-gold-400" data-preset="today">Today</button>
+            <button type="button" class="analytics-preset-btn px-3.5 py-2 rounded-lg text-xs border border-white/10 text-neutral-300 hover:text-white" data-preset="yesterday">Yesterday</button>
+            <button type="button" class="analytics-preset-btn px-3.5 py-2 rounded-lg text-xs border border-white/10 text-neutral-300 hover:text-white" data-preset="last7">Last 7 Days</button>
+            <button type="button" class="analytics-preset-btn px-3.5 py-2 rounded-lg text-xs border border-white/10 text-neutral-300 hover:text-white" data-preset="mtd">Month-to-Date</button>
+            <button type="button" class="analytics-preset-btn px-3.5 py-2 rounded-lg text-xs border border-white/10 text-neutral-300 hover:text-white" data-preset="all">All Time</button>
+            <div class="flex flex-wrap items-end gap-2 ml-auto">
+              <label for="dailyRangeStart" class="text-[10px] uppercase tracking-wider text-neutral-400">From
+                <input id="dailyRangeStart" type="date" class="mt-1 block rounded-lg border border-white/10 bg-dark-500 px-3 py-1.5 text-xs text-white [color-scheme:dark]">
+              </label>
+              <label for="dailyRangeEnd" class="text-[10px] uppercase tracking-wider text-neutral-400">To
+                <input id="dailyRangeEnd" type="date" class="mt-1 block rounded-lg border border-white/10 bg-dark-500 px-3 py-1.5 text-xs text-white [color-scheme:dark]">
+              </label>
+              <button type="button" id="dailyApplyRangeBtn" class="btn-outline-gold px-3.5 py-2 rounded-lg text-xs">Apply Custom</button>
+            </div>
+            <p id="dailyRangeError" class="hidden basis-full text-xs text-red-400" role="alert"></p>
+          </div>
         </div>
 
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- SMART INSIGHTS / ANOMALY ALERTS (ADMIN) -->
+        <div data-admin-only="true" id="analyticsAlertsPanel" class="grid md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+
+        <!-- SALESPERSON BASIC SUMMARY (ONLY SHOWN TO SALESPERSON ROLE) -->
+        <div data-sales-role-only="true" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div class="rounded-2xl border border-gold-500/20 bg-gold-500/5 p-4">
             <span id="dailyStatSalesLabel" class="text-[11px] uppercase tracking-wider text-gold-400/80">Total Sales Today</span>
             <p id="dailyStatSales" class="font-display text-2xl font-semibold text-gold-400 mt-1">৳ 0</p>
@@ -273,6 +315,162 @@
           <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-4">
             <span class="text-[11px] uppercase tracking-wider text-neutral-500">By Payment</span>
             <div id="dailyStatPayments" class="text-xs text-neutral-300 mt-1.5 space-y-0.5"></div>
+          </div>
+        </div>
+
+        <!-- ADMIN ANALYTICS: BASIC (DAILY PULSE) -->
+        <div data-admin-only="true" id="analytics-panel-basic" class="analytics-subpanel space-y-6">
+          <!-- A. Sales Trend Analysis -->
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="font-display text-lg font-semibold text-white">A. Sales Trend Analysis</h3>
+                <p id="salesTrendSubtitle" class="text-xs text-neutral-500">Revenue comparison across period</p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="sales-trend" data-format="csv">CSV</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="sales-trend" data-format="xlsx">Excel</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="sales-trend" data-format="pdf">PDF</button>
+              </div>
+            </div>
+            <div id="basicSalesKpis" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+            <div class="h-72 relative"><canvas id="chartSalesTrend"></canvas></div>
+          </div>
+
+          <!-- B. Order Channel Distribution + C. Peak Hours Heatmap -->
+          <div class="grid lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-5 rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-display text-lg font-semibold text-white">B. Order Channels</h3>
+                  <p class="text-xs text-neutral-500">Dine-In, Takeaway, Delivery &amp; 3rd-Party</p>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" class="report-export-btn px-2 py-1 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="channels" data-format="csv">CSV</button>
+                  <button type="button" class="report-export-btn px-2 py-1 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="channels" data-format="xlsx">Excel</button>
+                  <button type="button" class="report-export-btn px-2 py-1 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="channels" data-format="pdf">PDF</button>
+                </div>
+              </div>
+              <div class="h-56 relative"><canvas id="chartChannelDist"></canvas></div>
+              <div id="channelDistTable" class="space-y-1.5 text-xs"></div>
+            </div>
+
+            <div class="lg:col-span-7 rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="font-display text-lg font-semibold text-white">C. Peak Hours Heatmap (7 &times; 24)</h3>
+                  <p class="text-xs text-neutral-500">Order density by weekday &amp; hour for shift scheduling</p>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" class="report-export-btn px-2 py-1 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="heatmap" data-format="csv">CSV</button>
+                  <button type="button" class="report-export-btn px-2 py-1 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="heatmap" data-format="xlsx">Excel</button>
+                  <button type="button" class="report-export-btn px-2 py-1 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="heatmap" data-format="pdf">PDF</button>
+                </div>
+              </div>
+              <div id="peakHoursHeatmapGrid" class="overflow-x-auto"></div>
+              <div id="peakHoursTopSummary" class="flex flex-wrap gap-2 text-[11px]"></div>
+            </div>
+          </div>
+
+          <!-- D. Payment & Audit Summary -->
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="font-display text-lg font-semibold text-white">D. Payment &amp; Audit Summary</h3>
+                <p class="text-xs text-neutral-500">Payment tender reconciliation and voids, refunds &amp; high-discount (&ge;15%) security audit</p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="payment-audit" data-format="csv">CSV</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="payment-audit" data-format="xlsx">Excel</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="payment-audit" data-format="pdf">PDF</button>
+              </div>
+            </div>
+            <div class="grid lg:grid-cols-2 gap-5">
+              <div id="paymentBreakdownBox" class="space-y-2"></div>
+              <div id="staffAuditSummaryBox" class="overflow-x-auto"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ADMIN ANALYTICS: ADVANCED (GROWTH & STRATEGY) -->
+        <div data-admin-only="true" id="analytics-panel-advanced" class="analytics-subpanel hidden space-y-6">
+          <!-- A. Menu Engineering Matrix -->
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="font-display text-lg font-semibold text-white">A. Menu Engineering Matrix</h3>
+                <p class="text-xs text-neutral-500">4-quadrant popularity (Qty Sold) vs. Profit Margin % based on mapped recipe BOM costs</p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="menu-matrix" data-format="csv">CSV</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="menu-matrix" data-format="xlsx">Excel</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="menu-matrix" data-format="pdf">PDF</button>
+              </div>
+            </div>
+            <div id="menuMatrixQuadrants" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+            <div class="h-80 relative"><canvas id="chartMenuMatrix"></canvas></div>
+            <div id="menuMatrixUnmappedNote" class="hidden rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-xs text-amber-200"></div>
+            <div id="menuMatrixTable" class="overflow-x-auto"></div>
+          </div>
+
+          <!-- B. Prime Cost Trend Analysis -->
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="font-display text-lg font-semibold text-white">B. Prime Cost Trend Analysis</h3>
+                <p class="text-xs text-neutral-500">(Total Ingredient Cost + Total Labor Cost) / Total Net Sales — 65% Warning Threshold</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="openLaborModalBtn" class="btn-outline-gold px-3 py-1.5 rounded-lg text-xs inline-flex items-center gap-1">
+                  <span class="iconify" data-icon="lucide:plus" data-width="13"></span> Log Labor Cost
+                </button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="prime-cost" data-format="csv">CSV</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="prime-cost" data-format="xlsx">Excel</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="prime-cost" data-format="pdf">PDF</button>
+              </div>
+            </div>
+            <div id="primeCostKpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+            <div class="h-72 relative"><canvas id="chartPrimeCost"></canvas></div>
+            <div id="laborEntriesBox" class="overflow-x-auto"></div>
+          </div>
+
+          <!-- C. Inventory Variance & Wastage Analysis -->
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="font-display text-lg font-semibold text-white">C. Inventory Variance &amp; Wastage Analysis</h3>
+                <p class="text-xs text-neutral-500">Theoretical BOM usage vs. actual ledger deductions, wastage, and physical stock counts</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="variancePhysicalCountBtn" class="btn-outline-gold px-3 py-1.5 rounded-lg text-xs inline-flex items-center gap-1">
+                  <span class="iconify" data-icon="lucide:clipboard-check" data-width="13"></span> Record Physical Count
+                </button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="inventory-variance" data-format="csv">CSV</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="inventory-variance" data-format="xlsx">Excel</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="inventory-variance" data-format="pdf">PDF</button>
+              </div>
+            </div>
+            <div id="inventoryVarianceTable" class="overflow-x-auto"></div>
+          </div>
+
+          <!-- D. Customer Retention & 7-Day Sales Forecasting -->
+          <div class="rounded-2xl border border-white/10 bg-dark-400/70 p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="font-display text-lg font-semibold text-white">D. Customer Retention &amp; 7-Day Sales Forecast</h3>
+                <p class="text-xs text-neutral-500">New vs. returning customers (mobile/member) and 7-day moving-average revenue projection</p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="retention-forecast" data-format="csv">CSV</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="retention-forecast" data-format="xlsx">Excel</button>
+                <button type="button" class="report-export-btn px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] text-neutral-300 hover:border-gold-500/40" data-report="retention-forecast" data-format="pdf">PDF</button>
+              </div>
+            </div>
+            <div id="retentionForecastKpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+            <div class="grid lg:grid-cols-2 gap-6">
+              <div class="h-64 relative"><canvas id="chartRetention"></canvas></div>
+              <div class="h-64 relative"><canvas id="chartForecast"></canvas></div>
+            </div>
           </div>
         </div>
 
@@ -387,9 +585,14 @@
               <input id="invLowOnly" type="checkbox" class="accent-amber-400"> Low Stock Only
             </label>
           </div>
-          <button type="button" id="addInventoryBtn" class="btn-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
-            <span class="iconify" data-icon="lucide:plus" data-width="15"></span> Add Stock Item
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="openPhysicalCountBtn" class="btn-outline-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
+              <span class="iconify" data-icon="lucide:clipboard-check" data-width="15"></span> Physical Count
+            </button>
+            <button type="button" id="addInventoryBtn" class="btn-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
+              <span class="iconify" data-icon="lucide:plus" data-width="15"></span> Add Stock Item
+            </button>
+          </div>
         </div>
 
         <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
@@ -1042,6 +1245,97 @@
     </div>
   </div>
 
+  <!-- MODAL: REFUND ORDER -->
+  <div id="refundModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 class="font-display text-xl font-semibold text-white mb-1">Issue Order Refund</h3>
+      <p id="refundModalMeta" class="text-xs text-neutral-400 mb-4"></p>
+      <form id="refundForm" class="space-y-4">
+        <input type="hidden" id="refundOrderId">
+        <div>
+          <label for="refundAmount" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Refund Amount (৳)</label>
+          <input id="refundAmount" type="number" min="1" step="any" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div>
+          <label for="refundReason" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Reason</label>
+          <textarea id="refundReason" rows="2" required placeholder="e.g. Incorrect dish / quality issue" class="w-full px-4 py-2.5 rounded-xl text-sm resize-none"></textarea>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelRefundModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Record Refund</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: PHYSICAL STOCK COUNT -->
+  <div id="physicalCountModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 class="font-display text-xl font-semibold text-white mb-1">Record Physical Stock Count</h3>
+      <p class="text-xs text-neutral-500 mb-4">Compare physical shelf counts against system balances. Any variance writes an audited PHYSICAL_COUNT ledger entry.</p>
+      <form id="physicalCountForm" class="space-y-4">
+        <div class="grid grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_4rem] gap-2 px-3 text-[10px] uppercase tracking-wider text-neutral-500">
+          <span>Ingredient</span>
+          <span class="text-right">System</span>
+          <span class="text-right">Actual Count</span>
+          <span>Unit</span>
+        </div>
+        <div id="physicalCountItems" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+        <div>
+          <label for="physicalCountNotes" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Count Notes (Optional)</label>
+          <input id="physicalCountNotes" type="text" placeholder="e.g. End-of-week kitchen audit" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelPhysicalCountModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Physical Count</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: LOG LABOR COST -->
+  <div id="laborCostModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 class="font-display text-xl font-semibold text-white mb-1">Log Shift / Daily Labor Cost</h3>
+      <p class="text-xs text-neutral-500 mb-4">Used with Ingredient COGS to compute Prime Cost %.</p>
+      <form id="laborCostForm" class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="laborShiftDate" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Date</label>
+            <input id="laborShiftDate" type="date" required class="w-full px-3.5 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+          </div>
+          <div>
+            <label for="laborDepartment" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Department</label>
+            <select id="laborDepartment" class="w-full px-3 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+              <option value="All Staff" class="bg-dark-400">All Staff</option>
+              <option value="Kitchen" class="bg-dark-400">Kitchen</option>
+              <option value="Floor / Service" class="bg-dark-400">Floor / Service</option>
+              <option value="Management" class="bg-dark-400">Management</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="laborStaffCount" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Staff Count</label>
+            <input id="laborStaffCount" type="number" min="1" step="1" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+          </div>
+          <div>
+            <label for="laborAmount" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Total Cost (৳)</label>
+            <input id="laborAmount" type="number" min="0" step="1" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+          </div>
+        </div>
+        <div>
+          <label for="laborNotes" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Notes (Optional)</label>
+          <input id="laborNotes" type="text" placeholder="e.g. Weekend double shift" class="w-full px-4 py-2.5 rounded-xl text-sm">
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelLaborModal" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Save Labor Cost</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="posToast" class="toast fixed bottom-6 right-6 z-50 rounded-xl px-5 py-3.5 shadow-2xl flex items-center gap-3 max-w-sm">
     <span class="iconify text-gold-400 flex-shrink-0" data-icon="lucide:check-circle" data-width="18"></span>
@@ -1049,6 +1343,8 @@
   </div>
 
   <script src="main.js"></script>
+  <script src="api/reports-service.js"></script>
+  <script src="reports-ui.js"></script>
   <script src="pos.js"></script>
 </body>
 </html>

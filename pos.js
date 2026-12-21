@@ -8,6 +8,9 @@
     menu: 'rihla_admin_menu_v1',
     inventory: 'rihla_pos_inventory_v1',
     orders: 'rihla_pos_orders_v1',
+    refunds: 'rihla_pos_refunds_v1',
+    labor: 'rihla_pos_labor_v1',
+    physicalCounts: 'rihla_pos_physical_counts_v1',
     audit: 'rihla_pos_audit_v1',
     settings: 'rihla_pos_settings_v1',
     vendors: 'rihla_pos_vendors_v1',
@@ -19,6 +22,7 @@
   const DEFAULT_ADMIN = { id: 'rihla-admin', pass: 'rihla2026' };
   const DEFAULT_SALES = { id: 'rihla-sales', pass: 'sales2026' };
   const DEFAULT_SALES_2 = { id: 'rihla-sales-2', pass: 'sales2026' };
+  const DEFAULT_TEST = { id: 'rihla-test', pass: 'test2026' };
 
   const DEFAULT_POS_MENU = [
     { tab: "Soups", subCategories: [
@@ -173,9 +177,22 @@
     return `${y}-${m}-${day}`;
   }
 
+  const GLOBAL_STORAGE_KEYS = new Set([
+    STORAGE_KEYS.legacyAuth,
+    STORAGE_KEYS.accounts,
+    STORAGE_KEYS.session
+  ]);
+
+  function resolveStorageKey(key) {
+    if (typeof state !== 'undefined' && state.isTestMode && !GLOBAL_STORAGE_KEYS.has(key)) {
+      return `test_${key}`;
+    }
+    return key;
+  }
+
   function readStorage(key, fallback) {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = localStorage.getItem(resolveStorageKey(key));
       return raw ? JSON.parse(raw) : fallback;
     } catch {
       return fallback;
@@ -183,7 +200,7 @@
   }
 
   function writeStorage(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(resolveStorageKey(key), JSON.stringify(value));
   }
 
   function cloneMenuData(data) {
@@ -246,16 +263,24 @@
     return { menu: nextMenu, changed };
   }
 
-  let posMenuData = readStorage(STORAGE_KEYS.menu, null);
-  if (!Array.isArray(posMenuData) || !posMenuData.length) {
-    posMenuData = cloneMenuData(DEFAULT_POS_MENU);
-  } else {
-    const migratedMenu = splitMultiVariantMenuItems(posMenuData);
-    if (migratedMenu.changed) {
-      posMenuData = migratedMenu.menu;
-      writeStorage(STORAGE_KEYS.menu, posMenuData);
+  let posMenuData = [];
+
+  function loadSessionMenuData() {
+    let loaded = readStorage(STORAGE_KEYS.menu, null);
+    if (!Array.isArray(loaded) || !loaded.length) {
+      loaded = cloneMenuData(DEFAULT_POS_MENU);
+    } else {
+      const migratedMenu = splitMultiVariantMenuItems(loaded);
+      if (migratedMenu.changed) {
+        loaded = migratedMenu.menu;
+        writeStorage(STORAGE_KEYS.menu, loaded);
+      }
     }
+    posMenuData = loaded;
+    return posMenuData;
   }
+
+  loadSessionMenuData();
 
   window.RihlaMenu = {
     getDefault: () => cloneMenuData(DEFAULT_POS_MENU),
@@ -266,7 +291,7 @@
       return posMenuData;
     },
     reset: () => {
-      localStorage.removeItem(STORAGE_KEYS.menu);
+      localStorage.removeItem(resolveStorageKey(STORAGE_KEYS.menu));
       posMenuData = cloneMenuData(DEFAULT_POS_MENU);
       return posMenuData;
     }
@@ -316,7 +341,7 @@
   }
 
   function getInventory() {
-    const raw = localStorage.getItem(STORAGE_KEYS.inventory);
+    const raw = localStorage.getItem(resolveStorageKey(STORAGE_KEYS.inventory));
     if (raw === null) {
       writeStorage(STORAGE_KEYS.inventory, DEFAULT_INVENTORY);
       return [...DEFAULT_INVENTORY];
@@ -326,6 +351,21 @@
 
   function getOrders() {
     return readStorage(STORAGE_KEYS.orders, []);
+  }
+
+  function getRefunds() {
+    const refunds = readStorage(STORAGE_KEYS.refunds, []);
+    return Array.isArray(refunds) ? refunds : [];
+  }
+
+  function getLaborEntries() {
+    const entries = readStorage(STORAGE_KEYS.labor, []);
+    return Array.isArray(entries) ? entries : [];
+  }
+
+  function getPhysicalCounts() {
+    const counts = readStorage(STORAGE_KEYS.physicalCounts, []);
+    return Array.isArray(counts) ? counts : [];
   }
 
   function getAuditEvents() {
@@ -460,7 +500,8 @@
   // ==========================================
   const state = {
     staffId: null,
-    role: null, // 'admin' | 'sales'
+    role: null, // 'admin' | 'sales' | 'manager'
+    isTestMode: false,
     activePortalTab: 'pos',
     posCategory: 'All',
     posSearch: '',
@@ -497,22 +538,25 @@
   const toggleLoginPass = document.getElementById('toggleLoginPass');
 
   function authenticateCredentials(staffId, password) {
+    if (staffId === DEFAULT_TEST.id && password === DEFAULT_TEST.pass) {
+      return { staffId: DEFAULT_TEST.id, role: 'admin', isTest: true };
+    }
     const accounts = getAccountsConfig();
     const passHash = hashPass(password);
     if (staffId === accounts.admin.id && passHash === accounts.admin.passHash) {
-      return { staffId: accounts.admin.id, role: 'admin' };
+      return { staffId: accounts.admin.id, role: 'admin', isTest: false };
     }
     const salesUser = accounts.salesUsers.find(
       u => u.active !== false && u.id === staffId && u.passHash === passHash
     );
     if (salesUser) {
-      return { staffId: salesUser.id, role: 'sales' };
+      return { staffId: salesUser.id, role: 'sales', isTest: false };
     }
     const managerUser = accounts.managerUsers.find(
       u => u.active !== false && u.id === staffId && u.passHash === passHash
     );
     if (managerUser) {
-      return { staffId: managerUser.id, role: 'manager' };
+      return { staffId: managerUser.id, role: 'manager', isTest: false };
     }
     return null;
   }
@@ -550,8 +594,9 @@
     if (!isAdmin && document.getElementById('poStatusFilter').value === 'deleted') {
       document.getElementById('poStatusFilter').value = 'all';
     }
-    const roleLabel = isAdmin ? 'Admin' : isManager ? 'Manager' : 'Sales';
+    const roleLabel = isAdmin ? (state.isTestMode ? 'Test Admin' : 'Admin') : isManager ? 'Manager' : 'Sales';
     document.getElementById('activeStaffName').textContent = `${state.staffId} (${roleLabel})`;
+    document.getElementById('testSandboxControls')?.classList.toggle('hidden', !state.isTestMode);
     if (isManager) {
       switchPortalTab('inventory');
     } else if (!isAdmin) {
@@ -559,10 +604,319 @@
     }
   }
 
-  function unlockApp(staffId, role) {
+  function seedTestSandboxData(forceReset = false) {
+    if (!state.isTestMode) return;
+    if (!forceReset && localStorage.getItem(resolveStorageKey(STORAGE_KEYS.orders)) !== null) {
+      return;
+    }
+
+    const testKeys = [
+      STORAGE_KEYS.menu, STORAGE_KEYS.inventory, STORAGE_KEYS.orders,
+      STORAGE_KEYS.refunds, STORAGE_KEYS.labor, STORAGE_KEYS.physicalCounts,
+      STORAGE_KEYS.audit, STORAGE_KEYS.vendors, STORAGE_KEYS.purchaseOrders,
+      STORAGE_KEYS.goodsReceivedNotes, STORAGE_KEYS.stockLedger
+    ];
+    if (forceReset) {
+      testKeys.forEach(k => localStorage.removeItem(resolveStorageKey(k)));
+    }
+
+    // 1. Seed inventory
+    const testInventory = cloneMenuData(DEFAULT_INVENTORY);
+    writeStorage(STORAGE_KEYS.inventory, testInventory);
+
+    // 2. Seed menu with mapped recipes on popular dishes (leaving a couple unmapped to demonstrate flagging)
+    const testMenu = cloneMenuData(DEFAULT_POS_MENU);
+    const recipePresets = {
+      'Thai Thick Soup (1:1)': [{ inventoryId: 'inv-4', quantity: 0.14 }, { inventoryId: 'inv-6', quantity: 0.015 }],
+      'Thai Thick Soup (1:3)': [{ inventoryId: 'inv-4', quantity: 0.42 }, { inventoryId: 'inv-6', quantity: 0.045 }],
+      'Thai Clear Soup (1:1)': [{ inventoryId: 'inv-4', quantity: 0.12 }, { inventoryId: 'inv-6', quantity: 0.01 }],
+      'Thai Clear Soup (1:3)': [{ inventoryId: 'inv-4', quantity: 0.36 }, { inventoryId: 'inv-6', quantity: 0.03 }],
+      'Fried Rice (1:1)': [{ inventoryId: 'inv-1', quantity: 0.22 }, { inventoryId: 'inv-4', quantity: 0.08 }],
+      'Fried Rice (1:3)': [{ inventoryId: 'inv-1', quantity: 0.65 }, { inventoryId: 'inv-4', quantity: 0.24 }],
+      'Kabuli Polow Special Dish': [{ inventoryId: 'inv-1', quantity: 0.32 }, { inventoryId: 'inv-4', quantity: 0.25 }, { inventoryId: 'inv-7', quantity: 0.05 }, { inventoryId: 'inv-6', quantity: 0.02 }],
+      'Hyderabadi Dum Biryani - Chicken': [{ inventoryId: 'inv-1', quantity: 0.3 }, { inventoryId: 'inv-4', quantity: 0.28 }, { inventoryId: 'inv-6', quantity: 0.02 }],
+      'Butter Chicken Masala': [{ inventoryId: 'inv-4', quantity: 0.25 }, { inventoryId: 'inv-6', quantity: 0.02 }],
+      'Beef Korai': [{ inventoryId: 'inv-3', quantity: 0.28 }, { inventoryId: 'inv-6', quantity: 0.025 }],
+      'Hash Bhuna (200 gm)': [{ inventoryId: 'inv-2', quantity: 0.22 }, { inventoryId: 'inv-6', quantity: 0.02 }],
+      'Garlic Naan': [{ inventoryId: 'inv-1', quantity: 0.12 }]
+    };
+
+    const itemsByName = new Map();
+    let idCounter = 1;
+    testMenu.forEach(cat => {
+      (cat.subCategories || []).forEach(sub => {
+        (sub.items || []).forEach(item => {
+          item.id = `menu-test-${idCounter++}`;
+          if (recipePresets[item.name]) {
+            item.recipe = recipePresets[item.name];
+            item.recipeLocked = true;
+          } else {
+            item.recipe = [];
+            item.recipeLocked = false;
+          }
+          itemsByName.set(item.name, item);
+        });
+      });
+    });
+    writeStorage(STORAGE_KEYS.menu, testMenu);
+    posMenuData = testMenu;
+
+    // 3. Seed vendor, GRN, physical count, wastage, orders, refunds, labor across last 14 days
+    const now = new Date();
+    const daysAgoIso = (daysAgo, hour, minute = 15) => {
+      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, minute, 0);
+      return dt.toISOString();
+    };
+    const daysAgoDateKey = daysAgo => {
+      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, 12, 0, 0);
+      return getLocalDateKey(dt);
+    };
+
+    const testVendor = { id: 'vendor-test-1', name: 'Dhaka Prime Meats & Agro', contact: 'Karim Uddin', phone: '+880 1711-223344', category: 'Meat & Poultry', notes: 'Primary test supplier' };
+    writeStorage(STORAGE_KEYS.vendors, [testVendor]);
+    writeStorage(STORAGE_KEYS.purchaseOrders, []);
+    writeStorage(STORAGE_KEYS.goodsReceivedNotes, [{
+      id: 'grn-test-1',
+      grnNumber: 'GRN-TEST-001',
+      poId: null,
+      vendorId: testVendor.id,
+      items: [
+        { inventoryId: 'inv-4', itemName: 'Chicken (Whole / Cuts)', unit: 'kg', orderedQty: 25, acceptedQty: 24, rejectedQty: 1, rejectionReason: 'Damaged pack', unitCost: 340 }
+      ],
+      invoiceRef: 'INV-8821',
+      receivedBy: 'rihla-test',
+      receivedAt: daysAgoIso(10, 10, 0),
+      notes: 'Scheduled kitchen restock',
+      receivedByRole: 'admin'
+    }]);
+
+    const customers = [
+      { name: 'Arif Rahman', phone: '01711-550011', member: 'RHL-M01' },
+      { name: 'Nusrat Jahan', phone: '01819-440022', member: 'RHL-M02' },
+      { name: 'Tanvir Ahmed', phone: '01911-330033', member: '' },
+      { name: 'Sadia Islam', phone: '01612-220044', member: 'RHL-M04' },
+      { name: 'Mahmud Hasan', phone: '01552-110055', member: '' },
+      { name: 'Farhana Kabir', phone: '01755-660066', member: 'RHL-M06' }
+    ];
+    const channels = ['Dine-In', 'Dine-In', 'Takeaway', 'Delivery', 'Third-Party'];
+    const payMethods = ['Cash', 'Card', 'bKash / Nagad'];
+    const cashiers = ['rihla-sales', 'rihla-sales-2', 'rihla-test'];
+    const sampleDishes = [
+      'Kabuli Polow Special Dish', 'Thai Thick Soup (1:1)', 'Thai Thick Soup (1:3)',
+      'Fried Rice (1:1)', 'Fried Rice (1:3)', 'Hyderabadi Dum Biryani - Chicken',
+      'Butter Chicken Masala', 'Beef Korai', 'Garlic Naan', 'Buffalo Wings (6 Pcs)'
+    ];
+
+    const orders = [];
+    const ledgerEntries = testInventory.map(item => ({
+      id: createRecordId('ledger'),
+      timestamp: daysAgoIso(14, 9, 0),
+      inventoryId: item.id,
+      type: 'OPENING_BALANCE',
+      refNumber: 'OPENING-TEST',
+      qtyChange: item.qty,
+      balanceBefore: 0,
+      balanceAfter: item.qty,
+      performedBy: 'SYSTEM',
+      note: 'Opening balance for test sandbox'
+    }));
+
+    const invBal = new Map(testInventory.map(i => [i.id, Number(i.qty)]));
+    let orderSeq = 1001;
+    for (let d = 13; d >= 0; d--) {
+      const dailyCount = d === 0 ? 5 : d <= 2 ? 5 : (d % 3 === 0 ? 5 : 3);
+      for (let k = 0; k < dailyCount; k++) {
+        const hour = [13, 14, 19, 20, 21][k % 5];
+        const cust = customers[(d + k) % customers.length];
+        const isRepeat = d < 8 && k % 2 === 0;
+        const dish1 = itemsByName.get(sampleDishes[(d + k) % sampleDishes.length]);
+        const dish2 = itemsByName.get(sampleDishes[(d + k + 3) % sampleDishes.length]);
+        const chosen = [
+          { menuItemId: dish1.id, name: dish1.name, variant: '', price: Number(dish1.price), qty: (k % 2) + 1 },
+          { menuItemId: dish2.id, name: dish2.name, variant: '', price: Number(dish2.price), qty: 1 }
+        ];
+        const subtotal = chosen.reduce((s, i) => s + i.price * i.qty, 0);
+        const discountPct = (d === 1 && k === 1) || (d === 4 && k === 0) ? 20 : (k === 2 ? 5 : 0);
+        const discountAmount = Math.round(subtotal * (discountPct / 100));
+        const total = subtotal - discountAmount;
+        const orderId = `RHL-${orderSeq++}`;
+        const createdAt = daysAgoIso(d, hour, 10 + k * 9);
+        const soldBy = cashiers[(d + k) % cashiers.length];
+        const channel = channels[(d + k) % channels.length];
+
+        const dedMap = new Map();
+        chosen.forEach(line => {
+          const menuObj = itemsByName.get(line.name);
+          (menuObj?.recipe || []).forEach(ing => {
+            dedMap.set(ing.inventoryId, (dedMap.get(ing.inventoryId) || 0) + ing.quantity * line.qty);
+          });
+        });
+        const deductions = Array.from(dedMap, ([inventoryId, quantity]) => ({ inventoryId, quantity }));
+        deductions.forEach(ded => {
+          const before = invBal.get(ded.inventoryId) || 0;
+          const after = Number((before - ded.quantity).toFixed(4));
+          invBal.set(ded.inventoryId, after);
+          ledgerEntries.push({
+            id: createRecordId('ledger'),
+            timestamp: createdAt,
+            inventoryId: ded.inventoryId,
+            type: 'SALE_DEDUCTION',
+            refNumber: orderId,
+            qtyChange: -ded.quantity,
+            balanceBefore: before,
+            balanceAfter: after,
+            performedBy: soldBy,
+            note: `Recipe deduction for ${orderId}`
+          });
+        });
+
+        orders.unshift({
+          id: orderId,
+          createdAt,
+          soldBy,
+          soldByRole: soldBy === 'rihla-test' ? 'admin' : 'sales',
+          orderType: channel,
+          tableRef: channel === 'Dine-In' ? `Table ${(k % 6) + 1}` : '',
+          customerName: isRepeat || k % 2 === 0 ? cust.name : `Walk-in ${d}-${k}`,
+          customerPhone: isRepeat || k % 2 === 0 ? cust.phone : `01700-90${d}${k}0`,
+          membershipNo: cust.member,
+          guests: channel === 'Dine-In' ? (k % 3) + 2 : 1,
+          paymentMethod: payMethods[(d + k) % payMethods.length],
+          items: chosen,
+          inventoryDeductions: deductions,
+          subtotal,
+          discountPct,
+          discountAmount,
+          taxAmount: 0,
+          total
+        });
+      }
+    }
+
+    // Seed wastage & physical count variance for Inventory Variance & Wastage report
+    const chBefore = invBal.get('inv-4') || 10;
+    const chAfterWaste = Number((chBefore - 1.2).toFixed(4));
+    invBal.set('inv-4', chAfterWaste);
+    ledgerEntries.push({
+      id: createRecordId('ledger'),
+      timestamp: daysAgoIso(2, 22, 30),
+      inventoryId: 'inv-4',
+      type: 'WASTAGE_ADJUSTMENT',
+      refNumber: 'WASTE-TEST-1',
+      qtyChange: -1.2,
+      balanceBefore: chBefore,
+      balanceAfter: chAfterWaste,
+      performedBy: 'rihla-test',
+      note: 'Prep trimming & spoilage'
+    });
+
+    const riceBefore = invBal.get('inv-1') || 20;
+    const riceAfterCount = Number((riceBefore - 0.8).toFixed(4));
+    invBal.set('inv-1', riceAfterCount);
+    ledgerEntries.push({
+      id: createRecordId('ledger'),
+      timestamp: daysAgoIso(1, 23, 0),
+      inventoryId: 'inv-1',
+      type: 'PHYSICAL_COUNT',
+      refNumber: 'CNT-TEST-001',
+      qtyChange: -0.8,
+      balanceBefore: riceBefore,
+      balanceAfter: riceAfterCount,
+      performedBy: 'rihla-test',
+      note: 'Nightly physical stock count variance'
+    });
+    writeStorage(STORAGE_KEYS.physicalCounts, [{
+      id: 'cnt-test-1',
+      countNumber: 'CNT-TEST-001',
+      countedBy: 'rihla-test',
+      countedAt: daysAgoIso(1, 23, 0),
+      notes: 'Weekly physical count check',
+      items: [{
+        inventoryId: 'inv-1',
+        itemName: 'Basmati Rice',
+        unit: 'kg',
+        systemQty: riceBefore,
+        countedQty: riceAfterCount,
+        varianceQty: -0.8,
+        unitCost: 165
+      }]
+    }]);
+
+    // Sync final inventory balances
+    const finalInv = testInventory.map(item => ({
+      ...item,
+      qty: invBal.get(item.id) ?? item.qty
+    }));
+    writeStorage(STORAGE_KEYS.inventory, finalInv);
+    writeStorage(STORAGE_KEYS.stockLedger, ledgerEntries);
+
+    // Seed 14 days of Labor Cost entries for Prime Cost Trend
+    const laborEntries = [];
+    for (let d = 13; d >= 0; d--) {
+      laborEntries.push({
+        id: `labor-test-${d}`,
+        shiftDate: daysAgoDateKey(d),
+        department: 'All Staff',
+        staffCount: 6,
+        laborCost: d === 0 || d === 3 ? 2100 : 1450,
+        notes: 'Daily kitchen & floor shift payroll',
+        recordedBy: 'rihla-test',
+        createdAt: daysAgoIso(d, 22, 0)
+      });
+    }
+    writeStorage(STORAGE_KEYS.labor, laborEntries);
+
+    // Seed 2 refunds + 2 void audit events
+    const refOrder = orders[2];
+    const refunds = refOrder ? [{
+      id: 'ref-test-1',
+      orderId: refOrder.id,
+      refundType: 'partial',
+      amount: 140,
+      paymentMethod: refOrder.paymentMethod,
+      reason: 'Soup replaced / courtesy adjustment',
+      soldBy: refOrder.soldBy,
+      refundedBy: 'rihla-test',
+      refundedAt: daysAgoIso(0, 15, 0)
+    }] : [];
+    if (refOrder) {
+      refOrder.refundedAmount = 140;
+      refOrder.status = 'partially_refunded';
+    }
+    writeStorage(STORAGE_KEYS.orders, orders);
+    writeStorage(STORAGE_KEYS.refunds, refunds);
+
+    writeStorage(STORAGE_KEYS.audit, [
+      {
+        id: 'ACT-TEST-1',
+        occurredAt: daysAgoIso(0, 14, 45),
+        staffId: 'rihla-sales',
+        role: 'sales',
+        action: 'order-voided',
+        orderId: 'RHL-998',
+        total: 640,
+        items: [{ name: 'Beef Korai', qty: 2, price: 240 }, { name: 'Garlic Naan', qty: 2, price: 60 }]
+      },
+      {
+        id: 'ACT-TEST-2',
+        occurredAt: daysAgoIso(2, 20, 15),
+        staffId: 'rihla-sales-2',
+        role: 'sales',
+        action: 'order-voided',
+        orderId: 'RHL-995',
+        total: 320,
+        items: [{ name: 'Thai Thick Soup (1:3)', qty: 1, price: 320 }]
+      }
+    ]);
+  }
+
+  function unlockApp(staffId, role, isTest = false) {
     state.staffId = staffId;
     state.role = role;
-    sessionStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ staffId, role }));
+    state.isTestMode = Boolean(isTest);
+    sessionStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ staffId, role, isTest: state.isTestMode }));
+    if (state.isTestMode) seedTestSandboxData(false);
+    loadSessionMenuData();
     loginScreen.classList.add('hidden');
     posApp.classList.remove('hidden');
     initWorkspace();
@@ -572,11 +926,14 @@
   function lockApp() {
     state.staffId = null;
     state.role = null;
+    state.isTestMode = false;
     state.cart = [];
     state.pendingManagementAction = null;
     document.getElementById('managementApprovalForm').reset();
     document.getElementById('managementApprovalModal').classList.add('hidden');
+    document.getElementById('testSandboxControls')?.classList.add('hidden');
     sessionStorage.removeItem(STORAGE_KEYS.session);
+    loadSessionMenuData();
     posApp.classList.add('hidden');
     loginScreen.classList.remove('hidden');
     loginForm.reset();
@@ -597,7 +954,7 @@
 
     if (authResult) {
       loginError.classList.add('hidden');
-      unlockApp(authResult.staffId, authResult.role);
+      unlockApp(authResult.staffId, authResult.role, authResult.isTest);
     } else {
       loginError.textContent = 'Invalid Staff ID or Password (or account disabled).';
       loginError.classList.remove('hidden');
@@ -1929,8 +2286,9 @@
 
   function restoreStorageSnapshot(snapshot) {
     Object.entries(snapshot).forEach(([key, raw]) => {
-      if (raw === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, raw);
+      const targetKey = resolveStorageKey(key);
+      if (raw === null) localStorage.removeItem(targetKey);
+      else localStorage.setItem(targetKey, raw);
     });
   }
 
@@ -1938,7 +2296,7 @@
     const keys = Object.keys(updates);
     if (auditEvent) keys.push(STORAGE_KEYS.audit);
     const snapshot = keys.reduce((previous, key) => {
-      previous[key] = localStorage.getItem(key);
+      previous[key] = localStorage.getItem(resolveStorageKey(key));
       return previous;
     }, {});
     try {
@@ -2283,9 +2641,10 @@
           <td class="py-3 px-4 text-xs text-white">${escapeHtml(order.orderType)}${order.tableRef ? ` • ${escapeHtml(order.tableRef)}` : ''}</td>
           <td class="py-3 px-4 text-xs text-neutral-300">${itemCount} items <span class="text-neutral-500">(${escapeHtml(summary)})</span></td>
           <td class="py-3 px-4 text-xs text-neutral-300">${escapeHtml(order.paymentMethod)}</td>
-          <td class="py-3 px-4 font-semibold text-white">${formatMoney(order.total)}</td>
+          <td class="py-3 px-4 font-semibold text-white">${formatMoney(order.total)}${order.refundedAmount ? `<span class="block text-[10px] text-amber-300">Refunded ${formatMoney(order.refundedAmount)}</span>` : ''}</td>
           <td class="py-3 px-4 text-right whitespace-nowrap">
-            <button type="button" class="ord-receipt-btn text-xs text-gold-400 hover:underline mr-3" data-id="${escapeHtml(order.id)}">Receipt</button>
+            <button type="button" class="ord-receipt-btn text-xs text-gold-400 hover:underline mr-2.5" data-id="${escapeHtml(order.id)}">Receipt</button>
+            <button type="button" class="ord-refund-btn text-xs text-amber-300 hover:underline mr-2.5" data-id="${escapeHtml(order.id)}">Refund</button>
             <button type="button" class="ord-del-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Void</button>
           </td>
         </tr>
@@ -2371,6 +2730,7 @@
       'cart-item-removed': 'Cart Item Removed',
       'cart-cleared': 'Cart Cleared',
       'order-voided': 'Order Voided',
+      'order-refunded': 'Order Refunded',
       'po-submitted-for-approval': 'Purchase Order Submitted for Approval',
       'po-submitted-for-manager-approval': 'Purchase Request Submitted for Manager Approval',
       'po-manager-approved': 'Purchase Request Approved by Manager',
@@ -2714,6 +3074,7 @@
       .join('');
 
     renderAuditReport();
+    if (window.RihlaReportsUI) window.RihlaReportsUI.render();
 
     const tbody = document.getElementById('dailyTableBody');
     if (!dailyOrders.length) {
@@ -3723,8 +4084,9 @@
           b.classList.toggle('text-neutral-400', !active);
         });
         const tableInput = document.getElementById('orderTableRef');
-        tableInput.classList.toggle('hidden', state.orderType === 'Delivery');
-        if (state.orderType === 'Delivery') tableInput.value = '';
+        const hideTable = state.orderType === 'Delivery' || state.orderType === 'Third-Party';
+        tableInput.classList.toggle('hidden', hideTable);
+        if (hideTable) tableInput.value = '';
       });
     });
 
@@ -3760,7 +4122,7 @@
         soldBy: state.staffId || 'unknown',
         soldByRole: state.role || 'sales',
         orderType: state.orderType,
-        tableRef: state.orderType === 'Delivery' ? '' : document.getElementById('orderTableRef').value.trim(),
+        tableRef: (state.orderType === 'Delivery' || state.orderType === 'Third-Party') ? '' : document.getElementById('orderTableRef').value.trim(),
         customerName: document.getElementById('orderCustomerName').value.trim(),
         customerPhone: document.getElementById('orderCustomerPhone').value.trim(),
         membershipNo: document.getElementById('orderMembershipNo').value.trim(),
@@ -4143,10 +4505,49 @@
         if (order) showReceipt(order);
         return;
       }
+      const refBtn = e.target.closest('.ord-refund-btn');
+      if (refBtn) {
+        openRefundModal(refBtn.dataset.id);
+        return;
+      }
       const delBtn = e.target.closest('.ord-del-btn');
       if (delBtn) {
         voidOrder(delBtn.dataset.id);
       }
+    });
+
+    // Refund, Physical Count, Labor Cost & Test Sandbox controls
+    document.getElementById('openPhysicalCountBtn')?.addEventListener('click', openPhysicalCountModal);
+    document.getElementById('cancelPhysicalCountModal')?.addEventListener('click', () => {
+      document.getElementById('physicalCountModal').classList.add('hidden');
+    });
+    document.getElementById('physicalCountForm')?.addEventListener('submit', e => {
+      e.preventDefault();
+      submitPhysicalCount();
+    });
+
+    document.getElementById('cancelRefundModal')?.addEventListener('click', () => {
+      document.getElementById('refundModal').classList.add('hidden');
+    });
+    document.getElementById('refundForm')?.addEventListener('submit', e => {
+      e.preventDefault();
+      submitRefund();
+    });
+
+    document.getElementById('cancelLaborModal')?.addEventListener('click', () => {
+      document.getElementById('laborCostModal').classList.add('hidden');
+    });
+    document.getElementById('laborCostForm')?.addEventListener('submit', e => {
+      e.preventDefault();
+      submitLaborEntry();
+    });
+
+    document.getElementById('resetTestSandboxBtn')?.addEventListener('click', () => {
+      if (!state.isTestMode) return;
+      if (!window.confirm('Reset all test sandbox data back to the 14-day seeded dataset?')) return;
+      seedTestSandboxData(true);
+      initWorkspace();
+      showToast('Test sandbox reset with fresh sample transactions.');
     });
 
     document.getElementById('cancelManagementApproval').addEventListener('click', () => {
@@ -4534,7 +4935,10 @@
         vendors: getVendors(),
         purchaseOrders: getPurchaseOrders(),
         goodsReceivedNotes: getGoodsReceivedNotes(),
-        stockLedger: getStockLedger()
+        stockLedger: getStockLedger(),
+        refunds: getRefunds(),
+        laborCosts: getLaborEntries(),
+        physicalCounts: getPhysicalCounts()
       };
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -4563,6 +4967,9 @@
           writeStorage(STORAGE_KEYS.purchaseOrders, Array.isArray(data.purchaseOrders) ? data.purchaseOrders : []);
           writeStorage(STORAGE_KEYS.goodsReceivedNotes, Array.isArray(data.goodsReceivedNotes) ? data.goodsReceivedNotes : []);
           writeStorage(STORAGE_KEYS.stockLedger, Array.isArray(data.stockLedger) ? data.stockLedger : []);
+          if (Array.isArray(data.refunds)) writeStorage(STORAGE_KEYS.refunds, data.refunds);
+          if (Array.isArray(data.laborCosts)) writeStorage(STORAGE_KEYS.labor, data.laborCosts);
+          if (Array.isArray(data.physicalCounts)) writeStorage(STORAGE_KEYS.physicalCounts, data.physicalCounts);
           initWorkspace();
           showToast('Backup restored.');
         } catch {
@@ -4588,17 +4995,272 @@
     });
   }
 
+  // ==========================================
+  // REFUNDS, PHYSICAL COUNTS & LABOR COSTING
+  // ==========================================
+  function openRefundModal(orderId) {
+    if (state.role !== 'admin') return;
+    const order = getOrders().find(o => o.id === orderId);
+    if (!order) {
+      showToast('Order not found.');
+      return;
+    }
+    const alreadyRefunded = Number(order.refundedAmount || 0);
+    const maxRefundable = Math.max(0, Number(order.total || 0) - alreadyRefunded);
+    if (maxRefundable <= 0) {
+      showToast(`Order ${order.id} has already been fully refunded.`);
+      return;
+    }
+    document.getElementById('refundForm').reset();
+    document.getElementById('refundOrderId').value = order.id;
+    document.getElementById('refundModalMeta').textContent = `${order.id} • Total ${formatMoney(order.total)} • Remaining refundable: ${formatMoney(maxRefundable)}`;
+    const amountInput = document.getElementById('refundAmount');
+    amountInput.max = String(maxRefundable);
+    amountInput.value = String(maxRefundable);
+    document.getElementById('refundModal').classList.remove('hidden');
+    amountInput.focus();
+  }
+
+  function submitRefund() {
+    if (state.role !== 'admin') return;
+    const orderId = document.getElementById('refundOrderId').value;
+    const amount = Number(document.getElementById('refundAmount').value);
+    const reason = document.getElementById('refundReason').value.trim();
+    const orders = getOrders();
+    const order = orders.find(o => o.id === orderId);
+    if (!order) return;
+
+    const alreadyRefunded = Number(order.refundedAmount || 0);
+    const maxRefundable = Math.max(0, Number(order.total || 0) - alreadyRefunded);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > maxRefundable) {
+      showToast(`Refund amount must be between ৳ 1 and ${formatMoney(maxRefundable)}.`);
+      return;
+    }
+    if (!reason) {
+      showToast('Please enter a refund reason.');
+      return;
+    }
+
+    const nextRefunded = Number((alreadyRefunded + amount).toFixed(2));
+    order.refundedAmount = nextRefunded;
+    order.status = nextRefunded >= Number(order.total || 0) ? 'refunded' : 'partially_refunded';
+
+    const refunds = getRefunds();
+    refunds.unshift({
+      id: createRecordId('ref'),
+      orderId: order.id,
+      refundType: order.status === 'refunded' ? 'full' : 'partial',
+      amount,
+      paymentMethod: order.paymentMethod || 'Cash',
+      reason,
+      soldBy: order.soldBy || '',
+      refundedBy: state.staffId || 'admin',
+      refundedAt: new Date().toISOString()
+    });
+
+    const saved = commitStorageUpdates({
+      [STORAGE_KEYS.orders]: orders,
+      [STORAGE_KEYS.refunds]: refunds
+    }, {
+      action: 'order-refunded',
+      items: order.items || [],
+      order,
+      details: { documentNumber: order.id, reason, refundAmount: amount }
+    }, 'The refund could not be saved.');
+    if (!saved) return;
+
+    document.getElementById('refundModal').classList.add('hidden');
+    renderOrders();
+    renderDailyReport();
+    showToast(`Refund of ${formatMoney(amount)} recorded for ${order.id}.`);
+  }
+
+  function openPhysicalCountModal() {
+    if (state.role !== 'admin') return;
+    const inventory = getInventory();
+    if (!inventory.length) {
+      showToast('Add inventory items before recording a physical count.');
+      return;
+    }
+    document.getElementById('physicalCountNotes').value = '';
+    document.getElementById('physicalCountItems').innerHTML = inventory.map(item => `
+      <div class="physical-count-row grid grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_4rem] items-center gap-2 rounded-xl border border-white/10 bg-dark-500/60 px-3 py-2 text-xs" data-id="${escapeHtml(item.id)}">
+        <span class="font-medium text-white truncate">${escapeHtml(item.name)}</span>
+        <span class="text-neutral-400 text-right">${Number(item.qty || 0)} ${escapeHtml(item.unit)}</span>
+        <input type="number" step="any" min="0" value="${Number(item.qty || 0)}" class="pc-actual-qty px-2.5 py-1.5 rounded-lg text-xs text-right" aria-label="Counted quantity for ${escapeHtml(item.name)}">
+        <span class="text-neutral-500">${escapeHtml(item.unit)}</span>
+      </div>
+    `).join('');
+    document.getElementById('physicalCountModal').classList.remove('hidden');
+  }
+
+  function submitPhysicalCount() {
+    if (state.role !== 'admin') return;
+    const inventory = getInventory();
+    const updatedInventory = inventory.map(item => ({ ...item }));
+    const invById = new Map(updatedInventory.map(item => [item.id, item]));
+    const countNumber = createDocumentNumber('CNT', getPhysicalCounts(), 'countNumber');
+    const notes = document.getElementById('physicalCountNotes').value.trim();
+    const countItems = [];
+    const movements = [];
+
+    for (const row of document.querySelectorAll('#physicalCountItems .physical-count-row')) {
+      const invItem = invById.get(row.dataset.id);
+      if (!invItem) continue;
+      const actualQty = Number(row.querySelector('.pc-actual-qty').value);
+      if (!Number.isFinite(actualQty) || actualQty < 0) {
+        showToast(`Enter a valid non-negative count for ${invItem.name}.`);
+        return;
+      }
+      const systemQty = Number(invItem.qty || 0);
+      const varianceQty = Number((actualQty - systemQty).toFixed(6));
+      countItems.push({
+        inventoryId: invItem.id,
+        itemName: invItem.name,
+        unit: invItem.unit,
+        systemQty,
+        countedQty: actualQty,
+        varianceQty,
+        unitCost: Number(invItem.cost ?? invItem.lastUnitCost ?? 0)
+      });
+      if (Math.abs(varianceQty) >= 0.000001) {
+        invItem.qty = actualQty;
+        movements.push({
+          inventoryId: invItem.id,
+          type: 'PHYSICAL_COUNT',
+          refNumber: countNumber,
+          qtyChange: varianceQty,
+          balanceBefore: systemQty,
+          balanceAfter: actualQty,
+          note: notes || `Physical count ${countNumber} (${varianceQty > 0 ? '+' : ''}${varianceQty} ${invItem.unit})`
+        });
+      }
+    }
+
+    const counts = getPhysicalCounts();
+    counts.unshift({
+      id: createRecordId('cnt'),
+      countNumber,
+      countedBy: state.staffId || 'admin',
+      countedAt: new Date().toISOString(),
+      notes,
+      items: countItems
+    });
+
+    const updates = {
+      [STORAGE_KEYS.physicalCounts]: counts
+    };
+    if (movements.length) {
+      updates[STORAGE_KEYS.inventory] = updatedInventory;
+      updates[STORAGE_KEYS.stockLedger] = appendStockLedgerEntries(getStockLedger(), movements);
+    }
+
+    const saved = commitStorageUpdates(updates, {
+      action: 'inventory-adjustment',
+      items: countItems.filter(i => Math.abs(i.varianceQty) >= 0.000001).map(i => ({
+        inventoryId: i.inventoryId,
+        name: i.itemName,
+        unit: i.unit,
+        qty: i.varianceQty,
+        price: i.unitCost
+      })),
+      details: { documentNumber: countNumber, notes: notes || 'Physical stock count' }
+    }, 'The physical stock count could not be saved.');
+    if (!saved) return;
+
+    document.getElementById('physicalCountModal').classList.add('hidden');
+    renderInventory();
+    renderStockLedger();
+    renderDailyReport();
+    showToast(`${countNumber} recorded (${movements.length} variance adjustment${movements.length === 1 ? '' : 's'}).`);
+  }
+
+  function openLaborModal() {
+    if (state.role !== 'admin') return;
+    document.getElementById('laborCostForm').reset();
+    document.getElementById('laborShiftDate').value = getLocalDateKey();
+    document.getElementById('laborStaffCount').value = '5';
+    document.getElementById('laborCostModal').classList.remove('hidden');
+    document.getElementById('laborAmount').focus();
+  }
+
+  function submitLaborEntry() {
+    if (state.role !== 'admin') return;
+    const shiftDate = document.getElementById('laborShiftDate').value;
+    const department = document.getElementById('laborDepartment').value;
+    const staffCount = Math.max(1, Math.round(Number(document.getElementById('laborStaffCount').value || 1)));
+    const laborCost = Number(document.getElementById('laborAmount').value);
+    const notes = document.getElementById('laborNotes').value.trim();
+
+    if (!shiftDate || !Number.isFinite(laborCost) || laborCost < 0) {
+      showToast('Enter a valid shift date and labor cost.');
+      return;
+    }
+
+    const entries = getLaborEntries();
+    entries.unshift({
+      id: createRecordId('labor'),
+      shiftDate,
+      department,
+      staffCount,
+      laborCost,
+      notes,
+      recordedBy: state.staffId || 'admin',
+      createdAt: new Date().toISOString()
+    });
+    writeStorage(STORAGE_KEYS.labor, entries);
+    document.getElementById('laborCostModal').classList.add('hidden');
+    renderDailyReport();
+    showToast(`Labor cost (${formatMoney(laborCost)}) recorded for ${shiftDate}.`);
+  }
+
+  function deleteLaborEntry(entryId) {
+    if (state.role !== 'admin') return;
+    const next = getLaborEntries().filter(e => e.id !== entryId);
+    writeStorage(STORAGE_KEYS.labor, next);
+    renderDailyReport();
+    showToast('Labor cost entry removed.');
+  }
+
+  window.RihlaPosAPI = {
+    getRole: () => state.role,
+    getStaffId: () => state.staffId,
+    isTestMode: () => state.isTestMode,
+    getOrders,
+    getRefunds,
+    getLaborEntries,
+    getPhysicalCounts,
+    getInventory,
+    getStockLedger,
+    getAuditEvents,
+    getCurrentMenuData,
+    getBillingSettings,
+    formatMoney,
+    escapeHtml,
+    showToast,
+    showReceipt,
+    voidOrder,
+    openRefundModal,
+    openPhysicalCountModal,
+    openLaborModal,
+    deleteLaborEntry,
+    openMenuItemModal,
+    buildXlsxWorkbook,
+    requestManagementApproval
+  };
+
   // Resume session if already unlocked in this tab
   try {
     const rawSession = sessionStorage.getItem(STORAGE_KEYS.session);
     if (rawSession) {
       const parsed = JSON.parse(rawSession);
       const accounts = getAccountsConfig();
-      const validAdmin = parsed.role === 'admin' && parsed.staffId === accounts.admin.id;
-      const validSales = parsed.role === 'sales' && accounts.salesUsers.some(u => u.active !== false && u.id === parsed.staffId);
-      const validManager = parsed.role === 'manager' && accounts.managerUsers.some(u => u.active !== false && u.id === parsed.staffId);
-      if (validAdmin || validSales || validManager) {
-        unlockApp(parsed.staffId, parsed.role);
+      const validTest = parsed.isTest && parsed.staffId === DEFAULT_TEST.id;
+      const validAdmin = !parsed.isTest && parsed.role === 'admin' && parsed.staffId === accounts.admin.id;
+      const validSales = !parsed.isTest && parsed.role === 'sales' && accounts.salesUsers.some(u => u.active !== false && u.id === parsed.staffId);
+      const validManager = !parsed.isTest && parsed.role === 'manager' && accounts.managerUsers.some(u => u.active !== false && u.id === parsed.staffId);
+      if (validTest || validAdmin || validSales || validManager) {
+        unlockApp(parsed.staffId, parsed.role, Boolean(parsed.isTest));
       }
     }
   } catch {
