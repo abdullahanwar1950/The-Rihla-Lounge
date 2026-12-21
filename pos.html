@@ -440,7 +440,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="font-display text-xl font-semibold text-white">Purchase Orders</h2>
-              <p class="text-xs text-neutral-500 mt-1">Managers submit POs for Admin approval. Do not purchase until a PO is approved and issued.</p>
+              <p class="text-xs text-neutral-500 mt-1">Salesperson requests need Manager, then Admin approval. Manager POs need Admin approval. Purchase only after a PO is issued; all returns require a note.</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="reorderLowStockBtn" class="btn-outline-gold px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider">Reorder Low &amp; Negative Stock</button>
@@ -450,7 +450,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <label for="poStatusFilter" class="text-xs text-neutral-400">Status</label>
             <select id="poStatusFilter" class="px-3 py-2 rounded-lg text-xs [color-scheme:dark]">
-              <option value="all">All statuses</option><option value="draft">Draft</option><option value="pending_approval">Pending Admin Approval</option><option value="issued">Issued / Approved</option><option value="partially_received">Partially received</option><option value="received">Received</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option>
+              <option value="all">All statuses</option><option value="draft">Draft</option><option value="pending_manager_approval">Pending Manager Approval</option><option value="pending_approval">Pending Admin Approval</option><option value="returned_to_requester">Returned to Requester</option><option value="issued">Issued / Approved</option><option value="partially_received">Partially received</option><option value="received">Received</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option><option value="deleted">Deleted / Archived</option>
             </select>
           </div>
           <div class="rounded-2xl border border-white/10 bg-dark-400/70 overflow-hidden">
@@ -738,13 +738,13 @@
           <input id="menuModalName" type="text" required placeholder="e.g. Mutton Gola Kebab" class="w-full px-4 py-2.5 rounded-xl text-sm">
         </div>
         <div>
-          <label for="menuModalPriceInput" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Price / Sizes (৳)</label>
-          <input id="menuModalPriceInput" type="text" required placeholder="e.g. 450  or  1,000 / 2,000 / 3,900  or  MRP" class="w-full px-4 py-2.5 rounded-xl text-sm">
-          <p class="text-[11px] text-neutral-500 mt-1">Single price (450), multi-size separated by / (650 / 850), or MRP.</p>
+          <label for="menuModalPriceInput" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Price (৳)</label>
+          <input id="menuModalPriceInput" type="text" required placeholder="e.g. 450  or  MRP" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          <p class="text-[11px] text-neutral-500 mt-1">Enter a single price (e.g. 450) or MRP. Keep each portion/variant (e.g. 1:1, 1:3) as a separate item for accurate recipe stock deduction.</p>
         </div>
         <div>
           <label for="menuModalPriceLabel" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Portion Label (Optional)</label>
-          <input id="menuModalPriceLabel" type="text" placeholder="e.g. Single / Half / Full  or  Medium / Large" class="w-full px-4 py-2.5 rounded-xl text-sm">
+          <input id="menuModalPriceLabel" type="text" placeholder="e.g. 1:1, 1:3, or Per Person" class="w-full px-4 py-2.5 rounded-xl text-sm">
         </div>
         <div>
           <label for="menuModalDesc" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Description (Optional)</label>
@@ -759,7 +759,7 @@
             </div>
           </div>
           <p id="menuRecipeLockStatus" class="text-[11px] text-neutral-400" aria-live="polite">Unlocked — recipe can be edited.</p>
-          <p class="text-[11px] text-neutral-500">Enter each amount in the ingredient's inventory unit. Amounts apply per item sold and are the same for all price/size options. Items without a recipe remain sellable but do not deduct stock.</p>
+          <p class="text-[11px] text-neutral-500">Enter each amount in the ingredient's inventory unit. Amounts apply per item sold. Items without a recipe remain sellable but do not deduct stock.</p>
           <div id="menuRecipeIngredients" class="space-y-2"></div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
@@ -917,6 +917,25 @@
           <button type="submit" data-po-action="draft" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-300">Save Draft</button>
           <button type="submit" data-po-action="issue" data-admin-only="true" class="btn-gold px-5 py-2 rounded-xl text-xs">Issue / Approve PO</button>
           <button type="submit" data-po-action="submit" data-manager-only="true" class="btn-gold px-5 py-2 rounded-xl text-xs">Submit for Admin Approval</button>
+          <button type="submit" data-po-action="submit" data-sales-role-only="true" class="btn-gold px-5 py-2 rounded-xl text-xs">Submit to Manager</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="poReturnModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poReturnModalTitle">
+    <div class="w-full max-w-lg rounded-2xl border border-gold-500/25 bg-dark-400 p-6 shadow-2xl">
+      <h3 id="poReturnModalTitle" class="font-display text-xl font-semibold text-white mb-2">Return Purchase Request</h3>
+      <p class="text-xs text-neutral-400 mb-4">Add a note explaining what the requester needs to change. Resubmitted requests go through Manager and Admin approval again.</p>
+      <form id="poReturnForm" class="space-y-4">
+        <input type="hidden" id="poReturnId">
+        <label for="poReturnNote" class="block text-xs uppercase tracking-widest text-neutral-500">
+          Return Note
+          <textarea id="poReturnNote" rows="3" required maxlength="500" class="mt-1.5 w-full px-4 py-2.5 rounded-xl text-sm" placeholder="Explain what needs to be changed"></textarea>
+        </label>
+        <div class="flex justify-end gap-2">
+          <button type="button" id="cancelPoReturn" class="px-4 py-2 rounded-xl border border-white/10 text-xs text-neutral-400">Cancel</button>
+          <button type="submit" class="btn-gold px-5 py-2 rounded-xl text-xs">Return to Requester</button>
         </div>
       </form>
     </div>

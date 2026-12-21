@@ -23,8 +23,10 @@
   const DEFAULT_POS_MENU = [
     { tab: "Soups", subCategories: [
       { name: "Chicken", items: [
-        { name: "Thai Thick Soup", prices: ["140", "320"], priceLabel: "1:1 / 1:3", desc: "A rich and hearty Thai-style chicken soup." },
-        { name: "Thai Clear Soup", prices: ["120", "280"], priceLabel: "1:1 / 1:3", desc: "A light Thai-style soup with fresh herbs." }
+        { name: "Thai Thick Soup (1:1)", price: "140", desc: "A rich and hearty Thai-style chicken soup." },
+        { name: "Thai Thick Soup (1:3)", price: "320", desc: "A rich and hearty Thai-style chicken soup (1:3 sharing portion)." },
+        { name: "Thai Clear Soup (1:1)", price: "120", desc: "A light Thai-style soup with fresh herbs." },
+        { name: "Thai Clear Soup (1:3)", price: "280", desc: "A light Thai-style soup with fresh herbs (1:3 sharing portion)." }
       ]},
       { name: "Mushroom", items: [
         { name: "Cream of Mushroom (1:1)", price: "200", desc: "A smooth and creamy mushroom soup with a rich, earthy flavour." }
@@ -64,7 +66,8 @@
       ]}
     ]},
     { tab: "Fried Rice", subCategories: [{ name: "Vegetable", items: [
-      { name: "Fried Rice", prices: ["180", "480"], priceLabel: "1:1 / 1:3", desc: "Classic fried rice with vegetables." }
+      { name: "Fried Rice (1:1)", price: "180", desc: "Classic fried rice with vegetables." },
+      { name: "Fried Rice (1:3)", price: "480", desc: "Classic fried rice with vegetables (1:3 sharing portion)." }
     ]}]},
     { tab: "Kebabs & Grills", subCategories: [
       { name: "Chicken", items: [
@@ -187,16 +190,78 @@
     return JSON.parse(JSON.stringify(data));
   }
 
+  function splitMultiVariantMenuItems(menuArr) {
+    let changed = false;
+    const nextMenu = cloneMenuData(menuArr);
+    nextMenu.forEach(category => {
+      (category.subCategories || []).forEach(subCategory => {
+        const expandedItems = [];
+        (subCategory.items || []).forEach(item => {
+          const hasMultiArray = Array.isArray(item.prices) && item.prices.length > 0;
+          const rawPrice = String(item.price || '');
+          const hasSlashPrices = !hasMultiArray && rawPrice.includes('/') && !rawPrice.toLowerCase().includes('person');
+          if (!hasMultiArray && !hasSlashPrices) {
+            expandedItems.push(item);
+            return;
+          }
+
+          const rawPrices = hasMultiArray ? item.prices : rawPrice.split('/');
+          const labels = String(item.priceLabel || '').split('/').map(s => s.trim());
+          const validVariants = [];
+          rawPrices.forEach((p, idx) => {
+            const cleaned = String(p || '').trim();
+            if (!cleaned || cleaned === '---') return;
+            validVariants.push({ price: cleaned, label: labels[idx] || `Option ${idx + 1}` });
+          });
+
+          if (!validVariants.length) {
+            expandedItems.push(item);
+            return;
+          }
+
+          changed = true;
+          validVariants.forEach((variant, vIdx) => {
+            const baseName = String(item.name || '').trim();
+            const suffix = variant.label ? ` (${variant.label})` : '';
+            const variantName = baseName.endsWith(suffix) ? baseName : `${baseName}${suffix}`;
+            const splitItem = {
+              name: variantName,
+              price: variant.price
+            };
+            if (vIdx === 0 && item.id) splitItem.id = item.id;
+            if (item.desc) splitItem.desc = item.desc;
+            if (vIdx === 0 && Array.isArray(item.recipe) && item.recipe.length) {
+              splitItem.recipe = cloneMenuData(item.recipe);
+              splitItem.recipeLocked = item.recipeLocked === true;
+            } else {
+              splitItem.recipe = [];
+              splitItem.recipeLocked = false;
+            }
+            expandedItems.push(splitItem);
+          });
+        });
+        subCategory.items = expandedItems;
+      });
+    });
+    return { menu: nextMenu, changed };
+  }
+
   let posMenuData = readStorage(STORAGE_KEYS.menu, null);
   if (!Array.isArray(posMenuData) || !posMenuData.length) {
     posMenuData = cloneMenuData(DEFAULT_POS_MENU);
+  } else {
+    const migratedMenu = splitMultiVariantMenuItems(posMenuData);
+    if (migratedMenu.changed) {
+      posMenuData = migratedMenu.menu;
+      writeStorage(STORAGE_KEYS.menu, posMenuData);
+    }
   }
 
   window.RihlaMenu = {
     getDefault: () => cloneMenuData(DEFAULT_POS_MENU),
     get: () => posMenuData,
     save: nextMenu => {
-      posMenuData = cloneMenuData(nextMenu);
+      posMenuData = splitMultiVariantMenuItems(nextMenu).menu;
       writeStorage(STORAGE_KEYS.menu, posMenuData);
       return posMenuData;
     },
@@ -465,12 +530,26 @@
     document.querySelectorAll('[data-manager-only="true"]').forEach(el => {
       el.classList.toggle('hidden', !isManager);
     });
+    document.querySelectorAll('[data-sales-role-only="true"]').forEach(el => {
+      el.classList.toggle('hidden', !isSales);
+    });
     document.querySelectorAll('[data-procurement-access="true"]').forEach(el => {
-      el.classList.toggle('hidden', !isAdmin && !isManager);
+      el.classList.toggle('hidden', !isAdmin && !isManager && !isSales);
     });
     document.querySelectorAll('[data-admin-or-sales="true"]').forEach(el => {
       el.classList.toggle('hidden', isManager);
     });
+    document.getElementById('createPurchaseOrderBtn').textContent = isSales
+      ? 'Request Purchase Order'
+      : 'Create Purchase Order';
+    document.getElementById('reorderLowStockBtn').textContent = isSales
+      ? 'Request Reorder'
+      : 'Reorder Low & Negative Stock';
+    const deletedStatusOption = document.querySelector('#poStatusFilter option[value="deleted"]');
+    deletedStatusOption.hidden = !isAdmin;
+    if (!isAdmin && document.getElementById('poStatusFilter').value === 'deleted') {
+      document.getElementById('poStatusFilter').value = 'all';
+    }
     const roleLabel = isAdmin ? 'Admin' : isManager ? 'Manager' : 'Sales';
     document.getElementById('activeStaffName').textContent = `${state.staffId} (${roleLabel})`;
     if (isManager) {
@@ -1149,18 +1228,23 @@
   }
 
   function openPurchaseOrderModal(prefilledItems = [], purchaseOrder = null) {
-    if (!['admin', 'manager'].includes(state.role)) return;
+    if (!['admin', 'manager', 'sales'].includes(state.role)) return;
     if (!getVendors().length) {
       showToast('Add a vendor before creating a purchase order.');
       if (state.role === 'admin') switchInventorySubtab('vendors');
       return;
     }
-    if (purchaseOrder && (
-      purchaseOrder.status !== 'draft'
-      || (state.role === 'manager' && purchaseOrder.createdBy !== state.staffId)
-    )) {
-      showToast('Only your own draft purchase orders can be edited.');
-      return;
+    if (purchaseOrder) {
+      const requesterRole = purchaseOrder.createdRole || 'manager';
+      const isOwner = purchaseOrder.createdBy === state.staffId;
+      const editableStatus = ['draft', 'returned_to_requester'].includes(purchaseOrder.status);
+      const canEdit = state.role === 'admin'
+        ? purchaseOrder.status === 'draft' && requesterRole !== 'sales'
+        : isOwner && editableStatus && requesterRole === state.role;
+      if (!canEdit) {
+        showToast('Only your own draft or returned purchase requests can be edited.');
+        return;
+      }
     }
     const form = document.getElementById('purchaseOrderForm');
     form.reset();
@@ -1169,12 +1253,16 @@
     populateVendorSelect(document.getElementById('purchaseOrderVendor'), purchaseOrder?.vendorId || '');
     document.getElementById('purchaseOrderExpectedDate').value = purchaseOrder?.expectedDate || '';
     document.getElementById('purchaseOrderNotes').value = purchaseOrder?.notes || '';
-    document.getElementById('purchaseOrderModalTitle').textContent = purchaseOrder ? `Edit ${purchaseOrder.poNumber}` : 'Create Purchase Order';
-    document.getElementById('purchaseOrderFormHint').textContent = state.role === 'manager'
-      ? 'Submit this PO for Admin approval. Do not purchase until its status is Issued / Approved.'
-      : purchaseOrder
-        ? 'Draft POs can be changed. Issuing the PO records the admin approver.'
-        : 'Save as a draft or issue now to approve and send this order.';
+    document.getElementById('purchaseOrderModalTitle').textContent = purchaseOrder
+      ? `Edit ${purchaseOrder.poNumber}`
+      : state.role === 'sales' ? 'Request Purchase Order' : 'Create Purchase Order';
+    document.getElementById('purchaseOrderFormHint').textContent = state.role === 'sales'
+      ? 'Your request will go to a Manager first, then to Admin. Do not purchase until it is issued.'
+      : state.role === 'manager'
+        ? 'Submit this PO for Admin approval. Do not purchase until its status is Issued / Approved.'
+        : purchaseOrder
+          ? 'Draft POs can be changed. Issuing the PO records the admin approver.'
+          : 'Save as a draft or issue now to approve and send this order.';
     renderPurchaseOrderItems(purchaseOrder?.items || prefilledItems);
     document.getElementById('purchaseOrderModal').classList.remove('hidden');
   }
@@ -1222,7 +1310,7 @@
   }
 
   function savePurchaseOrder(mode) {
-    if (!['admin', 'manager'].includes(state.role)) return;
+    if (!['admin', 'manager', 'sales'].includes(state.role)) return;
     const vendorId = document.getElementById('purchaseOrderVendor').value;
     if (!getVendors().some(vendor => vendor.id === vendorId)) {
       showToast('Select a valid vendor for this purchase order.');
@@ -1231,39 +1319,57 @@
     const purchaseOrders = getPurchaseOrders();
     const editId = document.getElementById('purchaseOrderEditId').value;
     const existingOrder = purchaseOrders.find(order => order.id === editId);
-    if (editId && (
-      !existingOrder
-      || existingOrder.status !== 'draft'
-      || (state.role === 'manager' && existingOrder.createdBy !== state.staffId)
-    )) {
-      showToast('Only your own draft purchase orders can be edited.');
-      return;
+    if (editId) {
+      const requesterRole = existingOrder?.createdRole || 'manager';
+      const editableStatus = ['draft', 'returned_to_requester'].includes(existingOrder?.status);
+      const canEdit = existingOrder && (state.role === 'admin'
+        ? existingOrder.status === 'draft' && requesterRole !== 'sales'
+        : existingOrder.createdBy === state.staffId && editableStatus && requesterRole === state.role);
+      if (!canEdit) {
+        showToast('Only your own draft or returned purchase requests can be edited.');
+        return;
+      }
     }
     const items = collectPurchaseOrderItems(existingOrder);
     if (!items) return;
 
     const now = new Date().toISOString();
     const issueNow = state.role === 'admin' && mode === 'issue';
-    const submitForApproval = state.role === 'manager' && mode === 'submit';
+    const submitForApproval = ['manager', 'sales'].includes(state.role) && mode === 'submit';
+    const nextStatus = issueNow
+      ? 'issued'
+      : submitForApproval && state.role === 'sales'
+        ? 'pending_manager_approval'
+        : submitForApproval ? 'pending_approval' : 'draft';
     const order = {
       id: existingOrder?.id || createRecordId('po'),
       poNumber: existingOrder?.poNumber || createDocumentNumber('PO', purchaseOrders, 'poNumber'),
       vendorId,
-      status: issueNow ? 'issued' : submitForApproval ? 'pending_approval' : 'draft',
+      status: nextStatus,
       items,
       expectedDate: document.getElementById('purchaseOrderExpectedDate').value,
       createdBy: existingOrder?.createdBy || state.staffId,
+      createdRole: existingOrder?.createdRole || (existingOrder ? '' : state.role),
       createdAt: existingOrder?.createdAt || now,
       approvedBy: issueNow ? state.staffId : (existingOrder?.approvedBy || ''),
       approvedAt: issueNow ? now : (existingOrder?.approvedAt || ''),
-      ...(submitForApproval ? { submittedBy: state.staffId, submittedAt: now } : {}),
+      submittedBy: submitForApproval ? state.staffId : (existingOrder?.submittedBy || ''),
+      submittedAt: submitForApproval ? now : (existingOrder?.submittedAt || ''),
+      managerApprovedBy: submitForApproval && state.role === 'sales' ? '' : (existingOrder?.managerApprovedBy || ''),
+      managerApprovedAt: submitForApproval && state.role === 'sales' ? '' : (existingOrder?.managerApprovedAt || ''),
+      returnNote: submitForApproval || mode === 'draft' ? '' : (existingOrder?.returnNote || ''),
+      returnedBy: submitForApproval || mode === 'draft' ? '' : (existingOrder?.returnedBy || ''),
+      returnedByRole: submitForApproval || mode === 'draft' ? '' : (existingOrder?.returnedByRole || ''),
+      returnedAt: submitForApproval || mode === 'draft' ? '' : (existingOrder?.returnedAt || ''),
       notes: document.getElementById('purchaseOrderNotes').value.trim()
     };
     const existingIndex = purchaseOrders.findIndex(item => item.id === order.id);
     if (existingIndex >= 0) purchaseOrders[existingIndex] = order;
     else purchaseOrders.unshift(order);
     const auditEvent = issueNow || submitForApproval ? {
-      action: issueNow ? 'po-approved' : 'po-submitted-for-approval',
+      action: issueNow
+        ? 'po-approved'
+        : state.role === 'sales' ? 'po-submitted-for-manager-approval' : 'po-submitted-for-approval',
       items: items.map(item => ({
         name: item.itemName,
         unit: item.unit,
@@ -1273,6 +1379,8 @@
       details: {
         documentNumber: order.poNumber,
         vendorName: getVendorName(vendorId),
+        requestedBy: order.createdBy,
+        requestedByRole: order.createdRole,
         notes: order.notes
       }
     } : null;
@@ -1282,7 +1390,9 @@
     showToast(issueNow
       ? `${order.poNumber} issued and approved.`
       : submitForApproval
-        ? `${order.poNumber} submitted for Admin approval.`
+        ? state.role === 'sales'
+          ? `${order.poNumber} submitted for Manager approval.`
+          : `${order.poNumber} submitted for Admin approval.`
         : `${order.poNumber} saved as draft.`);
   }
 
@@ -1294,6 +1404,11 @@
       showToast('Only a draft or pending purchase order can be approved.');
       return;
     }
+    if ((order.createdRole || '') === 'sales'
+      && (order.status !== 'pending_approval' || !order.managerApprovedBy)) {
+      showToast('Salesperson requests must be approved by a Manager before Admin approval.');
+      return;
+    }
     order.status = 'issued';
     order.approvedBy = state.staffId;
     order.approvedAt = new Date().toISOString();
@@ -1303,6 +1418,9 @@
       details: {
         documentNumber: order.poNumber,
         vendorName: getVendorName(order.vendorId),
+        requestedBy: order.createdBy,
+        requestedByRole: order.createdRole || '',
+        managerApprovedBy: order.managerApprovedBy || '',
         notes: order.notes || ''
       }
     }, 'The PO approval could not be recorded.')) return;
@@ -1311,59 +1429,157 @@
   }
 
   function submitPurchaseOrderForApproval(orderId) {
-    if (state.role !== 'manager') return;
+    if (!['manager', 'sales'].includes(state.role)) return;
     const orders = getPurchaseOrders();
     const order = orders.find(item => item.id === orderId);
-    if (!order || order.createdBy !== state.staffId || order.status !== 'draft') {
-      showToast('Only your own draft purchase orders can be submitted.');
+    const requesterRole = order?.createdRole || (order?.createdBy === state.staffId ? state.role : '');
+    if (!order || order.createdBy !== state.staffId || requesterRole !== state.role
+      || !['draft', 'returned_to_requester'].includes(order.status)) {
+      showToast('Only your own draft or returned purchase requests can be submitted.');
       return;
     }
-    order.status = 'pending_approval';
+    const isSalesRequest = state.role === 'sales';
+    order.status = isSalesRequest ? 'pending_manager_approval' : 'pending_approval';
     order.submittedBy = state.staffId;
     order.submittedAt = new Date().toISOString();
+    order.returnNote = '';
+    order.returnedBy = '';
+    order.returnedByRole = '';
+    order.returnedAt = '';
+    if (isSalesRequest) {
+      order.managerApprovedBy = '';
+      order.managerApprovedAt = '';
+      order.approvedBy = '';
+      order.approvedAt = '';
+    }
     if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
-      action: 'po-submitted-for-approval',
+      action: isSalesRequest ? 'po-submitted-for-manager-approval' : 'po-submitted-for-approval',
       items: order.items || [],
       details: {
         documentNumber: order.poNumber,
         vendorName: getVendorName(order.vendorId),
+        requestedBy: order.createdBy,
+        requestedByRole: requesterRole,
         notes: order.notes || ''
       }
     }, 'The PO submission could not be recorded.')) return;
     renderPurchaseOrders();
-    showToast(`${order.poNumber} submitted for Admin approval.`);
+    showToast(`${order.poNumber} submitted for ${isSalesRequest ? 'Manager' : 'Admin'} approval.`);
   }
 
-  function rejectPurchaseOrder(orderId) {
-    if (state.role !== 'admin') return;
+  function approveSalesPurchaseRequest(orderId) {
+    if (state.role !== 'manager') return;
     const orders = getPurchaseOrders();
     const order = orders.find(item => item.id === orderId);
-    if (!order || order.status !== 'pending_approval') {
-      showToast('Only a pending purchase order can be rejected.');
+    if (!order || order.createdRole !== 'sales' || order.status !== 'pending_manager_approval') {
+      showToast('Only Salesperson requests awaiting Manager review can be approved.');
       return;
     }
-    if (!window.confirm(`Reject ${order.poNumber}? The manager will need to submit a new PO.`)) return;
-    order.status = 'rejected';
-    order.rejectedBy = state.staffId;
-    order.rejectedAt = new Date().toISOString();
+    const now = new Date().toISOString();
+    order.status = 'pending_approval';
+    order.managerApprovedBy = state.staffId;
+    order.managerApprovedAt = now;
     if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
-      action: 'po-rejected',
+      action: 'po-manager-approved',
       items: order.items || [],
       details: {
         documentNumber: order.poNumber,
         vendorName: getVendorName(order.vendorId),
+        requestedBy: order.createdBy,
+        managerApprovedBy: state.staffId,
         notes: order.notes || ''
       }
-    }, 'The PO rejection could not be recorded.')) return;
+    }, 'The Manager approval could not be recorded.')) return;
     renderPurchaseOrders();
-    showToast(`${order.poNumber} rejected.`);
+    showToast(`${order.poNumber} approved for Admin review.`);
+  }
+
+  function openPurchaseOrderReturnModal(orderId) {
+    const order = getPurchaseOrders().find(item => item.id === orderId);
+    if (!order) return;
+    const canReturn = (state.role === 'manager' && order.status === 'pending_manager_approval')
+      || (state.role === 'admin' && order.status === 'pending_approval');
+    if (!canReturn) {
+      showToast('This purchase request cannot be returned at this stage.');
+      return;
+    }
+    document.getElementById('poReturnForm').reset();
+    document.getElementById('poReturnId').value = order.id;
+    document.getElementById('poReturnModal').classList.remove('hidden');
+    document.getElementById('poReturnNote').focus();
+  }
+
+  function returnPurchaseOrderToRequester(orderId, note) {
+    const returnNote = String(note || '').trim();
+    if (!returnNote) {
+      showToast('A return note is required.');
+      return;
+    }
+    const orders = getPurchaseOrders();
+    const order = orders.find(item => item.id === orderId);
+    const canReturn = (state.role === 'manager' && order?.status === 'pending_manager_approval')
+      || (state.role === 'admin' && order?.status === 'pending_approval');
+    if (!order || !canReturn) {
+      showToast('This purchase request cannot be returned at this stage.');
+      return;
+    }
+    const now = new Date().toISOString();
+    order.status = 'returned_to_requester';
+    order.returnNote = returnNote;
+    order.returnedBy = state.staffId;
+    order.returnedByRole = state.role;
+    order.returnedAt = now;
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
+      action: 'po-returned-to-requester',
+      items: order.items || [],
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(order.vendorId),
+        requestedBy: order.createdBy,
+        returnedBy: state.staffId,
+        returnedByRole: state.role,
+        returnNote
+      }
+    }, 'The PO return could not be recorded.')) return;
+    document.getElementById('poReturnModal').classList.add('hidden');
+    renderPurchaseOrders();
+    showToast(`${order.poNumber} returned to the requester.`);
+  }
+
+  function deletePurchaseOrder(orderId) {
+    if (state.role !== 'admin') return;
+    const orders = getPurchaseOrders();
+    const order = orders.find(item => item.id === orderId);
+    const deletableStatuses = ['draft', 'pending_manager_approval', 'pending_approval', 'returned_to_requester', 'rejected'];
+    if (!order || !deletableStatuses.includes(order.status)
+      || (order.items || []).some(item => Number(item.receivedQty || 0) > 0)) {
+      showToast('Only an unreceived, active purchase request can be archived.');
+      return;
+    }
+    if (!window.confirm(`Delete ${order.poNumber}? It will be hidden from requesters but retained in the audit history.`)) return;
+    order.status = 'deleted';
+    order.deletedBy = state.staffId;
+    order.deletedAt = new Date().toISOString();
+    if (!commitStorageUpdates({ [STORAGE_KEYS.purchaseOrders]: orders }, {
+      action: 'po-deleted',
+      items: order.items || [],
+      details: {
+        documentNumber: order.poNumber,
+        vendorName: getVendorName(order.vendorId),
+        requestedBy: order.createdBy,
+        deletedBy: state.staffId,
+        notes: order.notes || ''
+      }
+    }, 'The PO archive action could not be recorded.')) return;
+    renderPurchaseOrders();
+    showToast(`${order.poNumber} archived. Its audit history has been retained.`);
   }
 
   function cancelPurchaseOrder(orderId) {
     if (state.role !== 'admin') return;
     const orders = getPurchaseOrders();
     const order = orders.find(item => item.id === orderId);
-    if (!order || !['draft', 'pending_approval', 'issued', 'partially_received'].includes(order.status)) {
+    if (!order || !['draft', 'pending_manager_approval', 'pending_approval', 'returned_to_requester', 'issued', 'partially_received'].includes(order.status)) {
       showToast('This purchase order cannot be cancelled.');
       return;
     }
@@ -1385,49 +1601,80 @@
   }
 
   function renderPurchaseOrders() {
-    if (!['admin', 'manager'].includes(state.role)) return;
+    if (!['admin', 'manager', 'sales'].includes(state.role)) return;
     const tbody = document.getElementById('purchaseOrdersTableBody');
     const statusFilter = document.getElementById('poStatusFilter').value;
     const orders = getPurchaseOrders()
+      .filter(order => state.role === 'admin'
+        || (state.role === 'manager' && order.status !== 'deleted')
+        || (state.role === 'sales' && order.createdBy === state.staffId && order.status !== 'deleted'))
       .filter(order => statusFilter === 'all' || order.status === statusFilter)
       .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const statusLabels = {
       draft: 'Draft',
+      pending_manager_approval: 'Pending Manager Approval',
       pending_approval: 'Pending Admin Approval',
+      returned_to_requester: 'Returned to Requester',
       issued: 'Issued / Approved',
       partially_received: 'Partially Received',
       received: 'Received',
       rejected: 'Rejected',
-      cancelled: 'Cancelled'
+      cancelled: 'Cancelled',
+      deleted: 'Deleted / Archived'
     };
     const statusClasses = {
       draft: 'text-neutral-300 border-white/15',
+      pending_manager_approval: 'text-cyan-300 border-cyan-500/30',
       pending_approval: 'text-amber-300 border-amber-500/30',
+      returned_to_requester: 'text-orange-300 border-orange-500/30',
       issued: 'text-blue-300 border-blue-500/30',
       partially_received: 'text-amber-300 border-amber-500/30',
       received: 'text-emerald-300 border-emerald-500/30',
       rejected: 'text-red-300 border-red-500/30',
-      cancelled: 'text-red-300 border-red-500/30'
+      cancelled: 'text-red-300 border-red-500/30',
+      deleted: 'text-neutral-500 border-white/10'
     };
     tbody.innerHTML = orders.length ? orders.map(order => {
       const value = (order.items || []).reduce((sum, item) => sum + Number(item.orderedQty || 0) * Number(item.unitCost || 0), 0);
       let actions = '—';
       if (order.status === 'draft') {
-        actions = state.role === 'admin'
-          ? `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-issue-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Issue</button><button type="button" class="po-cancel-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Cancel</button>`
-          : `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-submit-btn text-xs text-emerald-300 hover:underline" data-id="${escapeHtml(order.id)}">Submit for Approval</button>`;
+        if (state.role === 'admin') {
+          actions = order.createdRole === 'sales'
+            ? `<button type="button" class="po-delete-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Delete</button>`
+            : `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-issue-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Issue</button><button type="button" class="po-cancel-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Cancel</button>`;
+        } else if (order.createdBy === state.staffId && (order.createdRole || state.role) === state.role) {
+          const submitLabel = state.role === 'sales' ? 'Submit to Manager' : 'Submit to Admin';
+          actions = `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-submit-btn text-xs text-emerald-300 hover:underline" data-id="${escapeHtml(order.id)}">${submitLabel}</button>`;
+        }
+      } else if (order.status === 'returned_to_requester') {
+        if (state.role !== 'admin' && order.createdBy === state.staffId && (order.createdRole || state.role) === state.role) {
+          const submitLabel = state.role === 'sales' ? 'Resubmit to Manager' : 'Resubmit to Admin';
+          actions = `<button type="button" class="po-edit-btn text-xs text-gold-400 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Edit</button><button type="button" class="po-submit-btn text-xs text-emerald-300 hover:underline" data-id="${escapeHtml(order.id)}">${submitLabel}</button>`;
+        } else if (state.role === 'admin') {
+          actions = `<button type="button" class="po-delete-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Delete</button>`;
+        }
+      } else if (order.status === 'pending_manager_approval') {
+        if (state.role === 'manager') {
+          actions = `<button type="button" class="po-manager-approve-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Approve to Admin</button><button type="button" class="po-return-btn text-xs text-orange-300 hover:underline" data-id="${escapeHtml(order.id)}">Return</button>`;
+        } else if (state.role === 'admin') {
+          actions = `<button type="button" class="po-delete-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Delete</button>`;
+        }
       } else if (order.status === 'pending_approval' && state.role === 'admin') {
-        actions = `<button type="button" class="po-issue-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Approve</button><button type="button" class="po-reject-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Reject</button>`;
+        actions = `<button type="button" class="po-issue-btn text-xs text-emerald-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Approve / Issue</button><button type="button" class="po-return-btn text-xs text-orange-300 hover:underline mr-2" data-id="${escapeHtml(order.id)}">Return</button><button type="button" class="po-delete-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Delete</button>`;
       } else if (['issued', 'partially_received'].includes(order.status)) {
         actions = `<button type="button" class="po-receive-btn text-xs text-gold-400 hover:underline${state.role === 'admin' ? ' mr-2' : ''}" data-id="${escapeHtml(order.id)}">Receive Goods</button>${state.role === 'admin' ? `<button type="button" class="po-cancel-btn text-xs text-red-400 hover:underline" data-id="${escapeHtml(order.id)}">Cancel</button>` : ''}`;
       }
+      const requesterLabel = order.createdBy ? `<span class="block text-[11px] text-neutral-500">By ${escapeHtml(order.createdBy)}</span>` : '';
+      const returnNote = order.status === 'returned_to_requester' && order.returnNote
+        ? `<span class="block max-w-[16rem] truncate text-[11px] text-orange-300" title="${escapeHtml(order.returnNote)}">Note: ${escapeHtml(order.returnNote)}</span>`
+        : '';
       return `
         <tr class="hover:bg-white/[0.02]">
-          <td class="py-3 px-4 font-semibold text-gold-400">${escapeHtml(order.poNumber || '')}<span class="block text-[11px] text-neutral-500">${(order.items || []).length} items</span></td>
+          <td class="py-3 px-4 font-semibold text-gold-400">${escapeHtml(order.poNumber || '')}<span class="block text-[11px] text-neutral-500">${(order.items || []).length} items</span>${requesterLabel}${returnNote}</td>
           <td class="py-3 px-4 text-xs text-white">${escapeHtml(getVendorName(order.vendorId))}</td>
           <td class="py-3 px-4 text-xs text-neutral-400">${order.createdAt ? escapeHtml(new Date(order.createdAt).toLocaleDateString()) : '—'}</td>
           <td class="py-3 px-4 text-xs text-neutral-400">${escapeHtml(order.expectedDate || '—')}</td>
-          <td class="py-3 px-4"><span class="px-2 py-1 rounded-full border text-[10px] ${statusClasses[order.status] || 'text-neutral-300 border-white/15'}">${escapeHtml(statusLabels[order.status] || order.status)}</span></td>
+          <td class="py-3 px-4">          <span class="px-2 py-1 rounded-full border text-[10px] ${statusClasses[order.status] || 'text-neutral-300 border-white/15'}">${escapeHtml(statusLabels[order.status] || order.status)}</span></td>
           <td class="py-3 px-4 text-xs text-white">${formatMoney(value)}</td>
           <td class="py-3 px-4 text-right whitespace-nowrap">${actions}</td>
         </tr>
@@ -2125,6 +2372,10 @@
       'cart-cleared': 'Cart Cleared',
       'order-voided': 'Order Voided',
       'po-submitted-for-approval': 'Purchase Order Submitted for Approval',
+      'po-submitted-for-manager-approval': 'Purchase Request Submitted for Manager Approval',
+      'po-manager-approved': 'Purchase Request Approved by Manager',
+      'po-returned-to-requester': 'Purchase Request Returned',
+      'po-deleted': 'Purchase Request Archived',
       'po-approved': 'Purchase Order Approved',
       'po-rejected': 'Purchase Order Rejected',
       'po-cancelled': 'Purchase Order Cancelled',
@@ -2145,7 +2396,7 @@
 
   function formatAuditDetails(details) {
     if (!details || typeof details !== 'object') return '';
-    return [details.documentNumber, details.vendorName, details.reason, details.notes]
+    return [details.documentNumber, details.vendorName, details.reason, details.returnNote, details.notes]
       .filter(Boolean)
       .join(' • ');
   }
@@ -2187,7 +2438,7 @@
           event.details?.vendorName || '',
           event.orderId || '',
           formatAuditItems(event.items),
-          [event.details?.notes, event.details?.reason].filter(Boolean).join(' · '),
+          [event.details?.notes, event.details?.reason, event.details?.returnNote].filter(Boolean).join(' · '),
           event.action === 'order-voided' ? Math.round(Number(event.total || 0)) : ''
         ])
       ]
@@ -2202,7 +2453,7 @@
     const poById = new Map(allPurchaseOrders.map(order => [order.id, order]));
 
     const purchaseOrderRows = [
-      ['PO Number', 'Created At', 'Vendor', 'Status', 'Expected Date', 'Items', 'Ordered Value (BDT)', 'Accepted Value (BDT)', 'Created By', 'Approved By']
+      ['PO Number', 'Created At', 'Vendor', 'Status', 'Expected Date', 'Items', 'Ordered Value (BDT)', 'Accepted Value (BDT)', 'Created By', 'Manager Approved By', 'Admin Approved By', 'Return Note']
     ];
     purchaseOrders.forEach(order => {
       const orderedValue = (order.items || []).reduce((sum, item) => sum + Number(item.orderedQty || 0) * Number(item.unitCost || 0), 0);
@@ -2211,13 +2462,20 @@
         order.poNumber || '',
         order.createdAt ? new Date(order.createdAt).toLocaleString() : '',
         vendors.get(order.vendorId) || 'Unknown vendor',
-        order.status || '',
+        ({
+          pending_manager_approval: 'Pending Manager Approval',
+          pending_approval: 'Pending Admin Approval',
+          returned_to_requester: 'Returned to Requester',
+          deleted: 'Deleted / Archived'
+        })[order.status] || order.status || '',
         order.expectedDate || '',
         (order.items || []).length,
         Math.round(orderedValue),
         Math.round(acceptedValue),
         order.createdBy || '',
-        order.approvedBy || ''
+        order.managerApprovedBy || '',
+        order.approvedBy || '',
+        order.returnNote || ''
       ]);
     });
 
@@ -3256,8 +3514,10 @@
       ? ['stock', 'stock-ledger', 'purchase-orders', 'grn', 'vendors']
       : state.role === 'manager'
         ? ['purchase-orders', 'grn']
-        : ['grn'];
-    const defaultTab = state.role === 'admin' ? 'stock' : state.role === 'manager' ? 'purchase-orders' : 'grn';
+        : state.role === 'sales'
+          ? ['purchase-orders', 'grn']
+          : [];
+    const defaultTab = state.role === 'admin' ? 'stock' : ['manager', 'sales'].includes(state.role) ? 'purchase-orders' : 'grn';
     if (!allowedTabs.includes(tabName)) tabName = defaultTab;
     state.inventorySubtab = tabName;
     document.querySelectorAll('.inventory-subtab').forEach(button => {
@@ -3300,7 +3560,7 @@
       panel.classList.toggle('hidden', panel.id !== `tab-${tabName}`);
     });
     if (tabName === 'inventory') {
-      switchInventorySubtab(state.role === 'admin' || state.role === 'manager' ? state.inventorySubtab : 'grn');
+      switchInventorySubtab(state.role === 'admin' || state.role === 'manager' || state.role === 'sales' ? state.inventorySubtab : 'grn');
     }
     if (tabName === 'daily') renderDailyReport();
     if (tabName === 'orders') renderOrders();
@@ -3733,7 +3993,7 @@
 
     document.getElementById('createPurchaseOrderBtn').addEventListener('click', () => openPurchaseOrderModal());
     document.getElementById('reorderLowStockBtn').addEventListener('click', () => {
-      if (!['admin', 'manager'].includes(state.role)) return;
+      if (!['admin', 'manager', 'sales'].includes(state.role)) return;
       const lowItems = getInventory().filter(item => Number(item.qty) <= Number(item.min));
       if (!lowItems.length) {
         showToast('No stock items are at or below their minimum level.');
@@ -3751,7 +4011,7 @@
       document.getElementById('purchaseOrderModal').classList.add('hidden');
     });
     document.getElementById('addPurchaseOrderItemBtn').addEventListener('click', () => {
-      if (!['admin', 'manager'].includes(state.role)) return;
+      if (!['admin', 'manager', 'sales'].includes(state.role)) return;
       const items = Array.from(document.querySelectorAll('#purchaseOrderItems .purchase-order-item-row'), row => ({
         inventoryId: row.querySelector('.po-item-inventory').value,
         orderedQty: row.querySelector('.po-item-qty').value,
@@ -3776,12 +4036,22 @@
     });
     document.getElementById('purchaseOrderForm').addEventListener('submit', e => {
       e.preventDefault();
-      if (!['admin', 'manager'].includes(state.role)) return;
+      if (!['admin', 'manager', 'sales'].includes(state.role)) return;
       savePurchaseOrder(e.submitter?.dataset.poAction || 'draft');
+    });
+    document.getElementById('cancelPoReturn').addEventListener('click', () => {
+      document.getElementById('poReturnModal').classList.add('hidden');
+    });
+    document.getElementById('poReturnForm').addEventListener('submit', e => {
+      e.preventDefault();
+      returnPurchaseOrderToRequester(
+        document.getElementById('poReturnId').value,
+        document.getElementById('poReturnNote').value
+      );
     });
     document.getElementById('poStatusFilter').addEventListener('change', renderPurchaseOrders);
     document.getElementById('purchaseOrdersTableBody').addEventListener('click', e => {
-      if (!['admin', 'manager'].includes(state.role)) return;
+      if (!['admin', 'manager', 'sales'].includes(state.role)) return;
       const button = e.target.closest('button[data-id]');
       if (!button) return;
       const order = getPurchaseOrders().find(item => item.id === button.dataset.id);
@@ -3792,8 +4062,12 @@
         submitPurchaseOrderForApproval(button.dataset.id);
       } else if (button.classList.contains('po-issue-btn')) {
         issuePurchaseOrder(button.dataset.id);
-      } else if (button.classList.contains('po-reject-btn')) {
-        rejectPurchaseOrder(button.dataset.id);
+      } else if (button.classList.contains('po-manager-approve-btn')) {
+        approveSalesPurchaseRequest(button.dataset.id);
+      } else if (button.classList.contains('po-return-btn')) {
+        openPurchaseOrderReturnModal(button.dataset.id);
+      } else if (button.classList.contains('po-delete-btn')) {
+        deletePurchaseOrder(button.dataset.id);
       } else if (button.classList.contains('po-cancel-btn')) {
         cancelPurchaseOrder(button.dataset.id);
       } else if (button.classList.contains('po-receive-btn')) {
@@ -3979,6 +4253,12 @@
       if (!catName || !subName || !itemName || !rawPriceInput) return;
       if (recipe === null) return;
 
+      const isPerPerson = rawPriceInput.toLowerCase().includes('person');
+      if (rawPriceInput.includes('/') && !isPerPerson) {
+        showToast('Create a separate menu item for each size/variant so each has its own recipe.');
+        return;
+      }
+
       const nextMenu = JSON.parse(JSON.stringify(getCurrentMenuData()));
       const editCi = document.getElementById('menuEditCatIdx').value;
       const editSi = document.getElementById('menuEditSubIdx').value;
@@ -3990,22 +4270,11 @@
       const newItem = {
         id: oldItem?.id || `menu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: itemName,
+        price: rawPriceInput,
         recipe,
         recipeLocked: document.getElementById('menuRecipeLocked').value === 'true'
       };
-      const slashParts = rawPriceInput.split('/').map(s => s.trim()).filter(Boolean);
-      const isPerPerson = rawPriceInput.toLowerCase().includes('person');
-      if (slashParts.length > 1 && !isPerPerson && (priceLabel || slashParts.length >= 2)) {
-        if (priceLabel) {
-          newItem.prices = slashParts;
-          newItem.priceLabel = priceLabel;
-        } else {
-          newItem.price = rawPriceInput;
-        }
-      } else {
-        newItem.price = rawPriceInput;
-        if (priceLabel) newItem.priceLabel = priceLabel;
-      }
+      if (priceLabel) newItem.priceLabel = priceLabel;
       if (desc) newItem.desc = desc;
 
       if (isEdit) {
