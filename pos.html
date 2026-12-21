@@ -945,7 +945,7 @@
 
           <div data-admin-only="true" class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
             <h2 class="font-display text-xl font-semibold text-white mb-1">Receipt Print Settings</h2>
-            <p class="text-xs text-neutral-500 mb-5">Settings are saved on this browser. Choose a receipt size or set a custom width, page margin, and font size. Printer, copies, and scaling can still be adjusted in the browser print dialog.</p>
+            <p class="text-xs text-neutral-500 mb-5">Choose the receipt size and which details to show. Settings are saved on this browser. Printer, copies, and scaling can still be adjusted in the browser print dialog.</p>
             <div class="space-y-4">
               <div>
                 <label for="receiptPaperFormat" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Paper Format</label>
@@ -970,7 +970,30 @@
                   <input id="receiptFontSizePt" type="number" min="7" max="16" step="0.5" value="10" required class="w-full px-4 py-2.5 rounded-xl text-sm">
                 </div>
               </div>
-              <button type="button" id="saveReceiptPrintSettingsBtn" class="btn-outline-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider">Save Print Settings</button>
+              <fieldset class="rounded-xl border border-white/10 p-4">
+                <legend class="px-1 text-xs uppercase tracking-widest text-neutral-400">Receipt Details</legend>
+                <p class="text-[11px] text-neutral-500 mb-3">Choose what appears on printed receipts. The current receipt layout is the default.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="restaurantName" class="accent-gold-500"> Restaurant name</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="restaurantAddress" class="accent-gold-500"> Restaurant address</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="orderInfo" class="accent-gold-500"> Order number and date</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="serviceInfo" class="accent-gold-500"> Order type, table, guests, and staff</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="customerInfo" class="accent-gold-500"> Customer and membership details</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="items" class="accent-gold-500"> Purchased items</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="itemQuantities" class="accent-gold-500"> Item quantities</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="itemPrices" class="accent-gold-500"> Item prices</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="subtotal" class="accent-gold-500"> Subtotal</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="discount" class="accent-gold-500"> Discount</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="tax" class="accent-gold-500"> VAT and service charge</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="total" class="accent-gold-500"> Grand total</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="paymentMethod" class="accent-gold-500"> Payment method</label>
+                  <label class="flex items-center gap-2 text-xs text-neutral-300"><input type="checkbox" data-receipt-field-toggle="thankYou" class="accent-gold-500"> Thank-you message</label>
+                </div>
+              </fieldset>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="saveReceiptPrintSettingsBtn" class="btn-outline-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider">Save Receipt Settings</button>
+                <button type="button" id="restoreDefaultReceiptSettingsBtn" class="px-5 py-2.5 rounded-xl border border-white/10 text-xs uppercase tracking-wider text-neutral-300 hover:border-gold-500/40">Restore Default Receipt</button>
+              </div>
             </div>
             <div class="mt-6 border-t border-white/10 pt-5">
               <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
@@ -981,23 +1004,25 @@
               <div class="max-h-[28rem] overflow-auto rounded-xl border border-white/10 bg-dark-600 p-3 sm:p-5">
                 <article id="receiptPreviewPaper" class="mx-auto max-w-full bg-white text-black shadow-lg">
                   <header class="text-center border-b border-neutral-300 pb-3 mb-3">
-                    <h4 id="receiptPreviewTitle" class="font-display font-semibold">The Rihla Lounge</h4>
-                    <p class="mt-1 text-neutral-600">6th Avenue, Plot-20, Uttara Sector 17, Dhaka</p>
-                    <p class="mt-1 text-neutral-500">Sample order · Dine-In · Guests: 2</p>
+                    <h4 id="receiptPreviewTitle" data-receipt-field="restaurantName" class="font-display font-semibold">The Rihla Lounge</h4>
+                    <p data-receipt-field="restaurantAddress" class="mt-1 text-neutral-600">6th Avenue, Plot-20, Uttara Sector 17, Dhaka</p>
+                    <p data-receipt-field="orderInfo" class="mt-1 text-neutral-500">Sample order · 22/12/2026</p>
+                    <p data-receipt-field="serviceInfo" class="mt-1 text-neutral-500">Dine-In · Guests: 2</p>
+                    <p data-receipt-field="customerInfo" class="mt-1 text-neutral-500">Sample Customer · Member: 0001</p>
                   </header>
-                  <div class="space-y-2 border-b border-neutral-300 pb-3 mb-3">
-                    <div class="flex justify-between gap-2"><span class="min-w-0">1× Buffalo Wings (6 Pcs)</span><span class="shrink-0">৳ 180</span></div>
-                    <div class="flex justify-between gap-2"><span class="min-w-0">2× Thai Thick Soup (1:1)</span><span class="shrink-0">৳ 280</span></div>
+                  <div data-receipt-field="items" class="space-y-2 border-b border-neutral-300 pb-3 mb-3">
+                    <div class="flex justify-between gap-2"><span class="min-w-0"><span data-receipt-field="itemQuantities">1× </span>Buffalo Wings (6 Pcs)</span><span data-receipt-field="itemPrices" class="shrink-0">৳ 180</span></div>
+                    <div class="flex justify-between gap-2"><span class="min-w-0"><span data-receipt-field="itemQuantities">2× </span>Thai Thick Soup (1:1)</span><span data-receipt-field="itemPrices" class="shrink-0">৳ 280</span></div>
                   </div>
                   <div class="space-y-1.5">
-                    <div class="flex justify-between gap-2"><span>Subtotal</span><span>৳ 460</span></div>
-                    <div class="flex justify-between gap-2"><span>Discount</span><span>-৳ 0</span></div>
-                    <div class="flex justify-between gap-2"><span>VAT &amp; Service</span><span>৳ 0</span></div>
-                    <div class="flex justify-between gap-2 border-t border-neutral-300 pt-2 font-semibold">
-                      <span>Total (Cash)</span><span>৳ 460</span>
+                    <div data-receipt-field="subtotal" class="flex justify-between gap-2"><span>Subtotal</span><span>৳ 460</span></div>
+                    <div data-receipt-field="discount" class="flex justify-between gap-2"><span>Discount</span><span>-৳ 0</span></div>
+                    <div data-receipt-field="tax" class="flex justify-between gap-2"><span>VAT &amp; Service</span><span>৳ 0</span></div>
+                    <div data-receipt-field="total" class="flex justify-between gap-2 border-t border-neutral-300 pt-2 font-semibold">
+                      <span>Total<span data-receipt-field="paymentMethod"> (Cash)</span></span><span>৳ 460</span>
                     </div>
                   </div>
-                  <p class="text-center text-neutral-500 pt-4">Thank you for dining with us!</p>
+                  <p data-receipt-field="thankYou" class="text-center text-neutral-500 pt-4">Thank you for dining with us!</p>
                 </article>
               </div>
             </div>

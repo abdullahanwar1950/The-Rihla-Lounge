@@ -23,6 +23,22 @@
   const DEFAULT_SALES = { id: 'rihla-sales', pass: 'sales2026' };
   const DEFAULT_SALES_2 = { id: 'rihla-sales-2', pass: 'sales2026' };
   const DEFAULT_TEST = { id: 'rihla-test', pass: 'test2026' };
+  const DEFAULT_RECEIPT_FIELDS = {
+    restaurantName: true,
+    restaurantAddress: true,
+    orderInfo: true,
+    serviceInfo: true,
+    customerInfo: true,
+    items: true,
+    itemQuantities: true,
+    itemPrices: true,
+    subtotal: true,
+    discount: true,
+    tax: true,
+    total: true,
+    paymentMethod: true,
+    thankYou: true
+  };
 
   const DEFAULT_POS_MENU = [
     { tab: "Soups", subCategories: [
@@ -338,7 +354,7 @@
 
   function getBillingSettings() {
     const stored = readStorage(STORAGE_KEYS.settings, {});
-    return {
+    const settings = {
       vatPct: 0,
       servicePct: 0,
       receiptPaperFormat: 'thermal80',
@@ -347,6 +363,17 @@
       receiptFontSizePt: 10,
       ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {})
     };
+    return { ...settings, receiptFields: getReceiptFields(settings) };
+  }
+
+  function getReceiptFields(settings = getBillingSettings()) {
+    const storedFields = settings.receiptFields;
+    return Object.keys(DEFAULT_RECEIPT_FIELDS).reduce((fields, key) => {
+      fields[key] = storedFields && typeof storedFields[key] === 'boolean'
+        ? storedFields[key]
+        : DEFAULT_RECEIPT_FIELDS[key];
+      return fields;
+    }, {});
   }
 
   function getReceiptPrintSettings(settings = getBillingSettings()) {
@@ -410,6 +437,10 @@
     document.getElementById('receiptMarginMm').value = settings.receiptMarginMm;
     document.getElementById('receiptFontSizePt').value = settings.receiptFontSizePt;
     document.getElementById('receiptCustomWidthMm').disabled = formatSelect.value !== 'custom';
+    const receiptFields = getReceiptFields(settings);
+    document.querySelectorAll('[data-receipt-field-toggle]').forEach(input => {
+      input.checked = receiptFields[input.dataset.receiptFieldToggle];
+    });
     updateReceiptPrintMarginLimit();
     updateReceiptSettingsPreview();
   }
@@ -440,6 +471,10 @@
       receiptFontSizePt: document.getElementById('receiptFontSizePt').value
     });
     const paper = document.getElementById('receiptPreviewPaper');
+    const receiptFields = getReceiptFieldControls();
+    paper.querySelectorAll('[data-receipt-field]').forEach(element => {
+      element.style.display = receiptFields[element.dataset.receiptField] ? '' : 'none';
+    });
     const baseFontSize = previewSettings.fontSizePt;
     paper.style.width = `${previewSettings.paperWidthMm}mm`;
     paper.style.padding = `${previewSettings.marginMm}mm`;
@@ -452,6 +487,13 @@
     document.getElementById('receiptPreviewFormatLabel').textContent = previewSettings.format === 'a4'
       ? 'A4 · Portrait'
       : `${previewSettings.paperWidthMm} mm paper`;
+  }
+
+  function getReceiptFieldControls() {
+    return Array.from(document.querySelectorAll('[data-receipt-field-toggle]')).reduce((fields, input) => {
+      fields[input.dataset.receiptFieldToggle] = input.checked;
+      return fields;
+    }, {});
   }
 
   function getInventory() {
@@ -2768,29 +2810,36 @@
 
   function showReceipt(order) {
     const area = document.getElementById('receiptPrintArea');
+    const receiptFields = getReceiptFields();
     const itemsHtml = (order.items || []).map(i => `
       <div class="flex justify-between gap-2">
-        <span>${i.qty}x ${escapeHtml(i.name)}${i.variant ? ` (${escapeHtml(i.variant)})` : ''}</span>
-        <span class="whitespace-nowrap">${formatMoney(i.price * i.qty)}</span>
+        <span>${receiptFields.itemQuantities ? `${Number(i.qty)}x ` : ''}${escapeHtml(i.name)}${i.variant ? ` (${escapeHtml(i.variant)})` : ''}</span>
+        ${receiptFields.itemPrices ? `<span class="whitespace-nowrap">${formatMoney(i.price * i.qty)}</span>` : ''}
       </div>
     `).join('');
+    const headerContent = [
+      receiptFields.restaurantName ? '<p class="font-display text-lg font-semibold text-gold-400">The Rihla Lounge</p>' : '',
+      receiptFields.restaurantAddress ? '<p class="text-[11px] text-neutral-400">6th Avenue, Plot-20, Uttara Sector 17, Dhaka</p>' : '',
+      receiptFields.orderInfo ? `<p class="text-[11px] text-neutral-500 mt-1">Order ${escapeHtml(order.id)} &bull; ${escapeHtml(new Date(order.createdAt).toLocaleString())}</p>` : '',
+      receiptFields.serviceInfo ? `<p class="text-[11px] text-neutral-400">${escapeHtml(order.orderType)}${order.tableRef ? ` — ${escapeHtml(order.tableRef)}` : ''} &bull; Guests: ${Number(order.guests || 1)}${order.soldBy ? ` &bull; Staff: ${escapeHtml(order.soldBy)}` : ''}</p>` : '',
+      receiptFields.customerInfo && (order.customerName || order.customerPhone || order.membershipNo)
+        ? `<p class="text-[11px] text-neutral-300 mt-0.5">${[order.customerName, order.customerPhone, order.membershipNo ? `Member: ${order.membershipNo}` : ''].filter(Boolean).map(escapeHtml).join(' • ')}</p>`
+        : ''
+    ].filter(Boolean).join('');
+    const headerHtml = headerContent
+      ? `<div class="text-center border-b border-white/10 pb-3">${headerContent}</div>`
+      : '';
 
     area.innerHTML = `
-      <div class="text-center border-b border-white/10 pb-3">
-        <p class="font-display text-lg font-semibold text-gold-400">The Rihla Lounge</p>
-        <p class="text-[11px] text-neutral-400">6th Avenue, Plot-20, Uttara Sector 17, Dhaka</p>
-        <p class="text-[11px] text-neutral-500 mt-1">Order ${escapeHtml(order.id)} &bull; ${escapeHtml(new Date(order.createdAt).toLocaleString())}</p>
-        <p class="text-[11px] text-neutral-400">${escapeHtml(order.orderType)}${order.tableRef ? ` — ${escapeHtml(order.tableRef)}` : ''} &bull; Guests: ${Number(order.guests || 1)}${order.soldBy ? ` &bull; Staff: ${escapeHtml(order.soldBy)}` : ''}</p>
-        ${(order.customerName || order.customerPhone || order.membershipNo) ? `<p class="text-[11px] text-neutral-300 mt-0.5">${[order.customerName, order.customerPhone, order.membershipNo ? `Member: ${order.membershipNo}` : ''].filter(Boolean).map(escapeHtml).join(' • ')}</p>` : ''}
-      </div>
-      <div class="space-y-1.5 py-2 border-b border-white/10">${itemsHtml}</div>
+      ${headerHtml}
+      ${receiptFields.items ? `<div class="space-y-1.5 py-2 border-b border-white/10">${itemsHtml}</div>` : ''}
       <div class="space-y-1 pt-1">
-        <div class="flex justify-between text-neutral-400"><span>Subtotal</span><span>${formatMoney(order.subtotal)}</span></div>
-        ${order.discountAmount > 0 ? `<div class="flex justify-between text-neutral-400"><span>Discount (${order.discountPct}%)</span><span>-${formatMoney(order.discountAmount)}</span></div>` : ''}
-        ${order.taxAmount > 0 ? `<div class="flex justify-between text-neutral-400"><span>VAT &amp; Service</span><span>${formatMoney(order.taxAmount)}</span></div>` : ''}
-        <div class="flex justify-between text-sm font-semibold text-white pt-1 border-t border-white/10"><span>Total (${escapeHtml(order.paymentMethod)})</span><span class="text-gold-400">${formatMoney(order.total)}</span></div>
+        ${receiptFields.subtotal ? `<div class="flex justify-between text-neutral-400"><span>Subtotal</span><span>${formatMoney(order.subtotal)}</span></div>` : ''}
+        ${receiptFields.discount && order.discountAmount > 0 ? `<div class="flex justify-between text-neutral-400"><span>Discount (${order.discountPct}%)</span><span>-${formatMoney(order.discountAmount)}</span></div>` : ''}
+        ${receiptFields.tax && order.taxAmount > 0 ? `<div class="flex justify-between text-neutral-400"><span>VAT &amp; Service</span><span>${formatMoney(order.taxAmount)}</span></div>` : ''}
+        ${receiptFields.total ? `<div class="flex justify-between text-sm font-semibold text-white pt-1 border-t border-white/10"><span>Total${receiptFields.paymentMethod ? ` (${escapeHtml(order.paymentMethod)})` : ''}</span><span class="text-gold-400">${formatMoney(order.total)}</span></div>` : ''}
       </div>
-      <p class="text-center text-[11px] text-neutral-500 pt-2">Thank you for dining with us!</p>
+      ${receiptFields.thankYou ? '<p class="text-center text-[11px] text-neutral-500 pt-2">Thank you for dining with us!</p>' : ''}
     `;
     document.getElementById('receiptModal').classList.remove('hidden');
   }
@@ -4976,6 +5025,9 @@
     });
     document.getElementById('receiptMarginMm').addEventListener('input', updateReceiptSettingsPreview);
     document.getElementById('receiptFontSizePt').addEventListener('input', updateReceiptSettingsPreview);
+    document.querySelectorAll('[data-receipt-field-toggle]').forEach(input => {
+      input.addEventListener('change', updateReceiptSettingsPreview);
+    });
     document.getElementById('saveReceiptPrintSettingsBtn').addEventListener('click', () => {
       if (state.role !== 'admin') return;
       const current = getBillingSettings();
@@ -4990,11 +5042,25 @@
         receiptPaperFormat: format,
         receiptCustomWidthMm: Number(customWidth.value),
         receiptMarginMm: Number(margin.value),
-        receiptFontSizePt: Number(fontSize.value)
+        receiptFontSizePt: Number(fontSize.value),
+        receiptFields: getReceiptFieldControls()
       });
       applyReceiptPrintSettings();
       updateReceiptSettingsPreview();
       showToast('Receipt print settings saved.');
+    });
+    document.getElementById('restoreDefaultReceiptSettingsBtn').addEventListener('click', () => {
+      if (state.role !== 'admin') return;
+      writeStorage(STORAGE_KEYS.settings, {
+        ...getBillingSettings(),
+        receiptPaperFormat: 'thermal80',
+        receiptCustomWidthMm: 80,
+        receiptMarginMm: 3,
+        receiptFontSizePt: 10,
+        receiptFields: { ...DEFAULT_RECEIPT_FIELDS }
+      });
+      renderReceiptPrintSettings();
+      showToast('Default receipt layout restored.');
     });
 
     // Settings: Admin Credentials
