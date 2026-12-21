@@ -29,13 +29,13 @@
   <link rel="stylesheet" href="styles.css">
   <style>
     @media print {
-      @page { margin: 8mm; }
+      @page { size: 80mm auto; margin: 3mm; }
       html, body { width: 100%; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
       body > *:not(#receiptModal) { display: none !important; }
       body * { visibility: hidden !important; }
       #receiptModal, #receiptModal * { visibility: visible !important; }
       #receiptModal { position: static !important; display: block !important; background: #fff !important; padding: 0 !important; backdrop-filter: none !important; }
-      #receiptModal > div { width: 80mm !important; max-width: 80mm !important; max-height: none !important; overflow: visible !important; margin: 0 auto !important; padding: 4mm !important; border: none !important; border-radius: 0 !important; background: #fff !important; box-shadow: none !important; }
+      #receiptModal > div { width: 74mm !important; max-width: 74mm !important; max-height: none !important; overflow: visible !important; margin: 0 auto !important; padding: 0 !important; border: none !important; border-radius: 0 !important; background: #fff !important; box-shadow: none !important; }
       #receiptPrintArea { width: 100% !important; max-width: none !important; margin: 0 auto !important; background: #fff !important; color: #000 !important; border: none !important; box-shadow: none !important; font-size: 10pt !important; }
       #receiptPrintArea * { color: #000 !important; border-color: #ddd !important; }
       #receiptPrintArea .text-xs { font-size: 10pt !important; }
@@ -47,6 +47,7 @@
       .no-print { display: none !important; }
     }
   </style>
+  <style id="receiptPrintSettingsStyle"></style>
 </head>
 <body class="min-h-screen bg-[#080808] text-gray-100">
 
@@ -940,6 +941,66 @@
               </div>
               <button type="submit" class="btn-outline-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider">Save Billing Rates</button>
             </form>
+          </div>
+
+          <div data-admin-only="true" class="rounded-2xl border border-white/10 bg-dark-400/70 p-6">
+            <h2 class="font-display text-xl font-semibold text-white mb-1">Receipt Print Settings</h2>
+            <p class="text-xs text-neutral-500 mb-5">Settings are saved on this browser. Choose a receipt size or set a custom width, page margin, and font size. Printer, copies, and scaling can still be adjusted in the browser print dialog.</p>
+            <div class="space-y-4">
+              <div>
+                <label for="receiptPaperFormat" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Paper Format</label>
+                <select id="receiptPaperFormat" class="w-full px-4 py-2.5 rounded-xl text-sm [color-scheme:dark]">
+                  <option value="thermal58">Thermal 58 mm</option>
+                  <option value="thermal80">Thermal 80 mm</option>
+                  <option value="a4">A4 Portrait</option>
+                  <option value="custom">Custom Width</option>
+                </select>
+              </div>
+              <div id="receiptPrintAdjustments" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label for="receiptCustomWidthMm" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Width (mm)</label>
+                  <input id="receiptCustomWidthMm" type="number" min="30" max="300" step="1" value="80" required disabled class="w-full px-4 py-2.5 rounded-xl text-sm">
+                </div>
+                <div>
+                  <label for="receiptMarginMm" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Margin (mm)</label>
+                  <input id="receiptMarginMm" type="number" min="0" max="20" step="0.5" value="3" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+                </div>
+                <div>
+                  <label for="receiptFontSizePt" class="block text-xs uppercase tracking-widest text-neutral-500 mb-1.5">Font Size (pt)</label>
+                  <input id="receiptFontSizePt" type="number" min="7" max="16" step="0.5" value="10" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+                </div>
+              </div>
+              <button type="button" id="saveReceiptPrintSettingsBtn" class="btn-outline-gold px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider">Save Print Settings</button>
+            </div>
+            <div class="mt-6 border-t border-white/10 pt-5">
+              <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <h3 class="text-sm font-semibold text-white">Live Receipt Preview</h3>
+                <span id="receiptPreviewFormatLabel" class="text-[10px] uppercase tracking-wider text-neutral-500"></span>
+              </div>
+              <p class="text-[11px] text-neutral-500 mb-3">Sample only — this does not create or save an order.</p>
+              <div class="max-h-[28rem] overflow-auto rounded-xl border border-white/10 bg-dark-600 p-3 sm:p-5">
+                <article id="receiptPreviewPaper" class="mx-auto max-w-full bg-white text-black shadow-lg">
+                  <header class="text-center border-b border-neutral-300 pb-3 mb-3">
+                    <h4 id="receiptPreviewTitle" class="font-display font-semibold">The Rihla Lounge</h4>
+                    <p class="mt-1 text-neutral-600">6th Avenue, Plot-20, Uttara Sector 17, Dhaka</p>
+                    <p class="mt-1 text-neutral-500">Sample order · Dine-In · Guests: 2</p>
+                  </header>
+                  <div class="space-y-2 border-b border-neutral-300 pb-3 mb-3">
+                    <div class="flex justify-between gap-2"><span class="min-w-0">1× Buffalo Wings (6 Pcs)</span><span class="shrink-0">৳ 180</span></div>
+                    <div class="flex justify-between gap-2"><span class="min-w-0">2× Thai Thick Soup (1:1)</span><span class="shrink-0">৳ 280</span></div>
+                  </div>
+                  <div class="space-y-1.5">
+                    <div class="flex justify-between gap-2"><span>Subtotal</span><span>৳ 460</span></div>
+                    <div class="flex justify-between gap-2"><span>Discount</span><span>-৳ 0</span></div>
+                    <div class="flex justify-between gap-2"><span>VAT &amp; Service</span><span>৳ 0</span></div>
+                    <div class="flex justify-between gap-2 border-t border-neutral-300 pt-2 font-semibold">
+                      <span>Total (Cash)</span><span>৳ 460</span>
+                    </div>
+                  </div>
+                  <p class="text-center text-neutral-500 pt-4">Thank you for dining with us!</p>
+                </article>
+              </div>
+            </div>
           </div>
 
           <div class="rounded-2xl border border-gold-500/20 bg-dark-400/70 p-6">

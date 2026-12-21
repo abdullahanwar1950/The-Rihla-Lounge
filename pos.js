@@ -337,7 +337,121 @@
   }
 
   function getBillingSettings() {
-    return readStorage(STORAGE_KEYS.settings, { vatPct: 0, servicePct: 0 });
+    const stored = readStorage(STORAGE_KEYS.settings, {});
+    return {
+      vatPct: 0,
+      servicePct: 0,
+      receiptPaperFormat: 'thermal80',
+      receiptCustomWidthMm: 80,
+      receiptMarginMm: 3,
+      receiptFontSizePt: 10,
+      ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {})
+    };
+  }
+
+  function getReceiptPrintSettings(settings = getBillingSettings()) {
+    const formats = ['thermal58', 'thermal80', 'a4', 'custom'];
+    const format = formats.includes(settings.receiptPaperFormat) ? settings.receiptPaperFormat : 'thermal80';
+    const clampNumber = (value, min, max, fallback) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+    };
+    const paperWidthMm = format === 'thermal58'
+      ? 58
+      : format === 'thermal80'
+        ? 80
+        : format === 'a4'
+          ? 210
+          : clampNumber(settings.receiptCustomWidthMm, 30, 300, 80);
+    const maxMarginMm = Math.min(20, Math.max(0, (paperWidthMm - 20) / 2));
+    const marginMm = clampNumber(settings.receiptMarginMm, 0, maxMarginMm, Math.min(3, maxMarginMm));
+
+    return {
+      format,
+      paperWidthMm,
+      contentWidthMm: paperWidthMm - marginMm * 2,
+      marginMm,
+      fontSizePt: clampNumber(settings.receiptFontSizePt, 7, 16, 10),
+      pageSize: format === 'a4' ? 'A4 portrait' : `${paperWidthMm}mm auto`
+    };
+  }
+
+  function applyReceiptPrintSettings() {
+    const style = document.getElementById('receiptPrintSettingsStyle');
+    const settings = getReceiptPrintSettings();
+    const secondaryFontSizePt = Number((settings.fontSizePt * 0.9).toFixed(1));
+    const emphasisFontSizePt = Number((settings.fontSizePt * 1.1).toFixed(1));
+    const titleFontSizePt = Number((settings.fontSizePt * 1.6).toFixed(1));
+    style.textContent = `
+      @media print {
+        @page { size: ${settings.pageSize}; margin: ${settings.marginMm}mm; }
+        #receiptModal > div {
+          width: ${settings.contentWidthMm}mm !important;
+          max-width: ${settings.contentWidthMm}mm !important;
+        }
+        #receiptPrintArea, #receiptPrintArea.text-xs, #receiptPrintArea .text-xs {
+          font-size: ${settings.fontSizePt}pt !important;
+        }
+        #receiptPrintArea [class~="text-[11px]"] { font-size: ${secondaryFontSizePt}pt !important; }
+        #receiptPrintArea .text-sm { font-size: ${emphasisFontSizePt}pt !important; }
+        #receiptPrintArea .text-lg { font-size: ${titleFontSizePt}pt !important; }
+      }
+    `;
+  }
+
+  function renderReceiptPrintSettings() {
+    if (state.role !== 'admin') return;
+    const settings = getBillingSettings();
+    const formatSelect = document.getElementById('receiptPaperFormat');
+    formatSelect.value = ['thermal58', 'thermal80', 'a4', 'custom'].includes(settings.receiptPaperFormat)
+      ? settings.receiptPaperFormat
+      : 'thermal80';
+    document.getElementById('receiptCustomWidthMm').value = settings.receiptCustomWidthMm;
+    document.getElementById('receiptMarginMm').value = settings.receiptMarginMm;
+    document.getElementById('receiptFontSizePt').value = settings.receiptFontSizePt;
+    document.getElementById('receiptCustomWidthMm').disabled = formatSelect.value !== 'custom';
+    updateReceiptPrintMarginLimit();
+    updateReceiptSettingsPreview();
+  }
+
+  function updateReceiptPrintMarginLimit() {
+    const format = document.getElementById('receiptPaperFormat').value;
+    const customWidth = Number(document.getElementById('receiptCustomWidthMm').value);
+    const paperWidth = format === 'thermal58' ? 58
+      : format === 'thermal80' ? 80
+        : format === 'a4' ? 210
+          : customWidth;
+    if (!Number.isFinite(paperWidth) || paperWidth < 30) return;
+    const maxMargin = Math.min(20, Math.max(0, (paperWidth - 20) / 2));
+    const marginInput = document.getElementById('receiptMarginMm');
+    marginInput.max = String(Number(maxMargin.toFixed(1)));
+    if (Number(marginInput.value) > maxMargin) {
+      marginInput.value = String(Number(maxMargin.toFixed(1)));
+    }
+  }
+
+  function updateReceiptSettingsPreview() {
+    const format = document.getElementById('receiptPaperFormat').value;
+    const previewSettings = getReceiptPrintSettings({
+      ...getBillingSettings(),
+      receiptPaperFormat: format,
+      receiptCustomWidthMm: document.getElementById('receiptCustomWidthMm').value,
+      receiptMarginMm: document.getElementById('receiptMarginMm').value,
+      receiptFontSizePt: document.getElementById('receiptFontSizePt').value
+    });
+    const paper = document.getElementById('receiptPreviewPaper');
+    const baseFontSize = previewSettings.fontSizePt;
+    paper.style.width = `${previewSettings.paperWidthMm}mm`;
+    paper.style.padding = `${previewSettings.marginMm}mm`;
+    paper.style.fontSize = `${baseFontSize}pt`;
+    paper.querySelector('#receiptPreviewTitle').style.fontSize = `${(baseFontSize * 1.6).toFixed(1)}pt`;
+    paper.querySelectorAll('header p').forEach(element => {
+      element.style.fontSize = `${(baseFontSize * 0.9).toFixed(1)}pt`;
+    });
+    paper.lastElementChild.style.fontSize = `${(baseFontSize * 0.9).toFixed(1)}pt`;
+    document.getElementById('receiptPreviewFormatLabel').textContent = previewSettings.format === 'a4'
+      ? 'A4 · Portrait'
+      : `${previewSettings.paperWidthMm} mm paper`;
   }
 
   function getInventory() {
@@ -4026,6 +4140,7 @@
       renderSalesAccounts();
       renderManagerAccounts();
       renderManagementPasswordStatus();
+      renderReceiptPrintSettings();
     }
   }
 
@@ -4043,6 +4158,7 @@
       const billing = getBillingSettings();
       document.getElementById('settingVatPct').value = billing.vatPct;
       document.getElementById('settingServicePct').value = billing.servicePct;
+      renderReceiptPrintSettings();
       document.getElementById('credNewId').value = getAccountsConfig().admin.id;
       renderInventory();
       getStockLedger();
@@ -4843,7 +4959,43 @@
     document.getElementById('closeReceiptModal').addEventListener('click', () => {
       document.getElementById('receiptModal').classList.add('hidden');
     });
-    document.getElementById('printReceiptBtn').addEventListener('click', () => window.print());
+    document.getElementById('printReceiptBtn').addEventListener('click', () => {
+      applyReceiptPrintSettings();
+      window.print();
+    });
+
+    // Settings: receipt print layout
+    document.getElementById('receiptPaperFormat').addEventListener('change', event => {
+      document.getElementById('receiptCustomWidthMm').disabled = event.target.value !== 'custom';
+      updateReceiptPrintMarginLimit();
+      updateReceiptSettingsPreview();
+    });
+    document.getElementById('receiptCustomWidthMm').addEventListener('input', () => {
+      updateReceiptPrintMarginLimit();
+      updateReceiptSettingsPreview();
+    });
+    document.getElementById('receiptMarginMm').addEventListener('input', updateReceiptSettingsPreview);
+    document.getElementById('receiptFontSizePt').addEventListener('input', updateReceiptSettingsPreview);
+    document.getElementById('saveReceiptPrintSettingsBtn').addEventListener('click', () => {
+      if (state.role !== 'admin') return;
+      const current = getBillingSettings();
+      const format = document.getElementById('receiptPaperFormat').value;
+      const customWidth = document.getElementById('receiptCustomWidthMm');
+      const margin = document.getElementById('receiptMarginMm');
+      const fontSize = document.getElementById('receiptFontSizePt');
+      if (format === 'custom' && !customWidth.reportValidity()) return;
+      if (!margin.reportValidity() || !fontSize.reportValidity()) return;
+      writeStorage(STORAGE_KEYS.settings, {
+        ...current,
+        receiptPaperFormat: format,
+        receiptCustomWidthMm: Number(customWidth.value),
+        receiptMarginMm: Number(margin.value),
+        receiptFontSizePt: Number(fontSize.value)
+      });
+      applyReceiptPrintSettings();
+      updateReceiptSettingsPreview();
+      showToast('Receipt print settings saved.');
+    });
 
     // Settings: Admin Credentials
     document.getElementById('credentialsForm').addEventListener('submit', e => {
@@ -5008,7 +5160,7 @@
       if (state.role !== 'admin') return;
       const vatPct = Math.max(0, Number(document.getElementById('settingVatPct').value || 0));
       const servicePct = Math.max(0, Number(document.getElementById('settingServicePct').value || 0));
-      writeStorage(STORAGE_KEYS.settings, { vatPct, servicePct });
+      writeStorage(STORAGE_KEYS.settings, { ...getBillingSettings(), vatPct, servicePct });
       renderCart();
       showToast('Billing settings saved.');
     });
