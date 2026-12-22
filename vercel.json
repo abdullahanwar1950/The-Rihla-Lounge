@@ -7,18 +7,7 @@
   ],
   "functions": {
     "api/gateway.js": {
-      "includeFiles": [
-        "index.html",
-        "maintenance.html",
-        "menu.html",
-        "pos.html",
-        "styles.css",
-        "main.js",
-        "pos.js",
-        "reports-ui.js",
-        "essential-reports.js",
-        "api/reports-service.js"
-      ]
+      "includeFiles": "*.{html,js,css}"
     }
   }
 }

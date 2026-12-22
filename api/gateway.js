@@ -15,7 +15,7 @@ const STATIC_FILES = new Map([
   ["/pos.js", "pos.js"],
   ["/reports-ui.js", "reports-ui.js"],
   ["/essential-reports.js", "essential-reports.js"],
-  ["/api/reports-service.js", "api/reports-service.js"]
+  ["/reports-service.js", "reports-service.js"]
 ]);
 const CONTENT_TYPES = {
   ".css": "text/css; charset=utf-8",
