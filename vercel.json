@@ -14,7 +14,10 @@
         "pos.html",
         "styles.css",
         "main.js",
-        "pos.js"
+        "pos.js",
+        "reports-ui.js",
+        "essential-reports.js",
+        "api/reports-service.js"
       ]
     }
   }
