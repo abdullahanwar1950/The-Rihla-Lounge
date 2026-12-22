@@ -16,7 +16,8 @@
     vendors: 'rihla_pos_vendors_v1',
     purchaseOrders: 'rihla_pos_purchase_orders_v1',
     goodsReceivedNotes: 'rihla_pos_goods_received_notes_v1',
-    stockLedger: 'rihla_pos_stock_ledger_v1'
+    stockLedger: 'rihla_pos_stock_ledger_v1',
+    cashClosings: 'rihla_pos_cash_closings_v1'
   };
 
   const DEFAULT_ADMIN = { id: 'rihla-admin', pass: 'rihla2026' };
@@ -543,6 +544,33 @@
     return Array.isArray(notes) ? notes : [];
   }
 
+  function getCashClosings() {
+    const closings = readStorage(STORAGE_KEYS.cashClosings, []);
+    return Array.isArray(closings) ? closings : [];
+  }
+
+  function saveCashClosing(payload) {
+    if (state.role !== 'admin' && state.role !== 'manager') return null;
+    const closing = {
+      id: createRecordId('cash'),
+      closingDate: payload.closingDate,
+      staffId: String(payload.staffId || state.staffId || '').trim(),
+      openingCash: Number(payload.openingCash || 0),
+      cashSales: Number(payload.cashSales || 0),
+      refunds: Number(payload.refunds || 0),
+      expenses: Number(payload.expenses || 0),
+      expectedClosingCash: Number(payload.expectedClosingCash || 0),
+      actualClosingCash: Number(payload.actualClosingCash || 0),
+      variance: Number(payload.variance || 0),
+      recordedBy: state.staffId,
+      recordedAt: new Date().toISOString()
+    };
+    const closings = getCashClosings();
+    closings.unshift(closing);
+    writeStorage(STORAGE_KEYS.cashClosings, closings);
+    return closing;
+  }
+
   function getStockLedger() {
     const storedLedger = readStorage(STORAGE_KEYS.stockLedger, null);
     if (Array.isArray(storedLedger) && storedLedger.length) return storedLedger;
@@ -739,6 +767,9 @@
     document.querySelectorAll('[data-admin-or-sales="true"]').forEach(el => {
       el.classList.toggle('hidden', isManager);
     });
+    document.querySelectorAll('[data-essential-reports-only="true"]').forEach(el => {
+      el.classList.toggle('hidden', !isAdmin && !isManager);
+    });
     document.getElementById('createPurchaseOrderBtn').textContent = isSales
       ? 'Request Purchase Order'
       : 'Create Purchase Order';
@@ -770,7 +801,8 @@
       STORAGE_KEYS.menu, STORAGE_KEYS.inventory, STORAGE_KEYS.orders,
       STORAGE_KEYS.refunds, STORAGE_KEYS.labor, STORAGE_KEYS.physicalCounts,
       STORAGE_KEYS.audit, STORAGE_KEYS.vendors, STORAGE_KEYS.purchaseOrders,
-      STORAGE_KEYS.goodsReceivedNotes, STORAGE_KEYS.stockLedger
+      STORAGE_KEYS.goodsReceivedNotes, STORAGE_KEYS.stockLedger,
+      STORAGE_KEYS.cashClosings
     ];
     if (forceReset) {
       testKeys.forEach(k => localStorage.removeItem(resolveStorageKey(k)));
@@ -4389,6 +4421,7 @@
         membershipNo: document.getElementById('orderMembershipNo').value.trim(),
         guests: Math.max(1, Math.round(Number(document.getElementById('orderGuests')?.value || 1))),
         paymentMethod: state.paymentMethod,
+        paymentSplits: [{ method: state.paymentMethod, amount: totals.total }],
         items: state.cart.map(i => ({ menuItemId: i.menuItemId || '', name: i.name, variant: i.variant, price: i.price, qty: i.qty })),
         subtotal: totals.subtotal,
         discountPct: totals.discountPct,
@@ -5546,6 +5579,11 @@
     getPhysicalCounts,
     getInventory,
     getStockLedger,
+    getVendors,
+    getPurchaseOrders,
+    getGoodsReceivedNotes,
+    getCashClosings,
+    saveCashClosing,
     getAuditEvents,
     getCurrentMenuData,
     getBillingSettings,
